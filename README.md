@@ -77,6 +77,20 @@ tag this repository to declare the generated code may bring breaking changes.
 Running `make create-tag` creates a new tag and push it to GitHub automatically.
 The rest of the release process will be done by GitHub Actions.
 
+## Development
+
+You need Go. The `go` line in `go.mod` is the minimum Go version for users of this
+module; the `toolchain` line is the Go version we build and test with.
+
+[aqua](https://aquaproj.github.io/) manages the CLI tools such as `buf` and GoReleaser.
+`aqua.yaml` pins their versions, and `aqua-checksums.json` holds the checksums of
+every download. `make` installs aqua and the tools on first use with
+`scripts/setup-aqua.sh`; you do not need to install aqua yourself.
+
+To change a tool version, edit `aqua.yaml`, then run
+`./scripts/setup-aqua.sh --update-checksum` and commit both files.
+CI fails when `aqua-checksums.json` is out of date.
+
 ## License
 
 All code in this repository is licensed under the Apache License Version 2.0.

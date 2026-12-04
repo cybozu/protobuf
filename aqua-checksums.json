@@ -1,0 +1,44 @@
+{
+  "checksums": [
+    {
+      "id": "github_release/github.com/bufbuild/buf/v1.75.0/buf-Darwin-arm64.tar.gz",
+      "checksum": "5478531C4645C5B80866E87D76D73F0E8BF5A35644B12C92CBDCC408E7C8B9D3",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/bufbuild/buf/v1.75.0/buf-Darwin-x86_64.tar.gz",
+      "checksum": "D04292081E76C19C613D2411B2D0B3619D6D49D54CE6CBCF9E12F72EDCE0532B",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/bufbuild/buf/v1.75.0/buf-Linux-aarch64.tar.gz",
+      "checksum": "0FE2CF43CFF973E27A09219E611D98101CB22B0FEE398F10F2BE2256DD7F892E",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/bufbuild/buf/v1.75.0/buf-Linux-x86_64.tar.gz",
+      "checksum": "7168A06E29BD5EB8D1530848F242264F7A86B9B8AF3B2E811570FBEA0C929A30",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/goreleaser/goreleaser/v2.20.3/goreleaser_Darwin_all.tar.gz",
+      "checksum": "E2C896685FCDB3EC255CE30E86AB073D56F3C02EB539061E749E98D9BE1FC2B6",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/goreleaser/goreleaser/v2.20.3/goreleaser_Linux_arm64.tar.gz",
+      "checksum": "CFCE0AFC7BCC14447DF211CC10C0012CFC395646070BCF23E840B16CBCE6D204",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/goreleaser/goreleaser/v2.20.3/goreleaser_Linux_x86_64.tar.gz",
+      "checksum": "A36D5D7D07A5E538E052CEF2A9F93F1CD4AF493CF5A3712B9177C1EBE360F0E7",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "registries/github_content/github.com/aquaproj/aqua-registry/v4.596.0/registry.yaml",
+      "checksum": "6BA12426C6B8A03CDF60963E23BD6782DC660B68DDF4CCCC072B3F973D0DC4B3",
+      "algorithm": "sha256"
+    }
+  ]
+}

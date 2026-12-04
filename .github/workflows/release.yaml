@@ -22,18 +22,26 @@ jobs:
       with:
         go-version-file: go.mod
         cache: true
+    - name: Install aqua and its tools
+      run: ./scripts/setup-aqua.sh
+    - name: Get the buf version from aqua.yaml
+      id: buf
+      run: |
+        version=$(sed -n 's|^ *- name: bufbuild/buf@v\([0-9.]*\)$|\1|p' aqua.yaml)
+        if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "Failed to extract a unique buf version from aqua.yaml: '$version'" >&2
+          exit 1
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
     - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
       with:
+        version: ${{ steps.buf.outputs.version }}
         github_token: ${{ secrets.GITHUB_TOKEN }}
         token: ${{ secrets.BSR_TOKEN }}
         format: false
         lint: false
         breaking: false
     - name: GoReleaser
-      uses: goreleaser/goreleaser-action@ec59f474b9834571250b370d4735c50f8e2d1e29 # v7.0.0
-      with:
-        distribution: goreleaser
-        version: "~> v2"
-        args: release --clean
+      run: PATH="$(./scripts/setup-aqua.sh --path):$PATH" goreleaser release --clean
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
