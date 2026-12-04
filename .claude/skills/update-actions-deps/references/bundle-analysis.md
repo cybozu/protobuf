@@ -17,17 +17,19 @@ or when source is unavailable, analyze the bundle directly.
    sub=""   # the action's directory inside the repository, e.g. "restore/" for actions/cache/restore
    work=$(mktemp -d)
    for ref in CURRENT_REF TARGET_REF; do
-     mkdir -p "$work/$ref"
-     curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/${sub}action.yml" -o "$work/$ref/action.yml" \
-       || curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/${sub}action.yaml" -o "$work/$ref/action.yml" \
+     # Keep the repository layout under $work/$ref, so that an entry point such as
+     # ../dist/restore-only/index.js stays inside this ref's directory.
+     mkdir -p "$work/$ref/$sub"
+     curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/${sub}action.yml" -o "$work/$ref/${sub}action.yml" \
+       || curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/${sub}action.yaml" -o "$work/$ref/${sub}action.yml" \
        || echo "FAILED: action.yml at $ref" >&2
-     for f in $(grep -E '^[[:space:]]+(main|pre|post):' "$work/$ref/action.yml" | awk '{print $2}' | tr -d "\"'"); do
-       mkdir -p "$work/$ref/$(dirname "$f")"
-       curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/$sub$f" -o "$work/$ref/$f" \
+     for f in $(grep -E '^[[:space:]]+(main|pre|post):' "$work/$ref/${sub}action.yml" | awk '{print $2}' | tr -d "\"'"); do
+       mkdir -p "$(dirname "$work/$ref/$sub$f")"
+       curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/$sub$f" -o "$work/$ref/$sub$f" \
          || echo "FAILED: $f at $ref" >&2
      done
    done
-   grep -E '^[[:space:]]+(using|main|pre|post):' "$work"/*/action.yml
+   grep -E '^[[:space:]]+(using|main|pre|post):' "$work"/*/"${sub}action.yml"
    ```
    Any `FAILED` line stops the analysis: find out why before going on. If the entry
    points differ between the refs, that is itself a Critical pattern to explain. A
@@ -45,7 +47,9 @@ or when source is unavailable, analyze the bundle directly.
 
 3. **Diff the entry points**:
    ```bash
-   diff -r "$work/CURRENT_REF" "$work/TARGET_REF" > "$work/dist.diff"
+   # -N compares a file that exists at only one ref with an empty file, so a new or
+   # renamed entry point shows up as added lines instead of "Only in ...".
+   diff -rN "$work/CURRENT_REF" "$work/TARGET_REF" > "$work/dist.diff"
    wc -l "$work/dist.diff"   # check the size
    grep '^>' "$work/dist.diff" > "$work/additions.txt"
    ```

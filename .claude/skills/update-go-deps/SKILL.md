@@ -196,11 +196,33 @@ grep -E '^(go|toolchain) ' go.mod
 ```
 
 Do not pipe `go get` into `tail` or `grep`: the pipe hides its exit code. Check that
-`go.mod` has the planned versions, and that the `toolchain` line did not change and
-the go line changed only as the plan says.
+`go.mod` has the planned versions, that the go line changed only as the plan says, and
+that the `toolchain` line did not change. One exception: when the go line rises to
+exactly the toolchain's version (`go 1.26.11` with `toolchain go1.26.11`), the go
+command removes the toolchain line, because the go line then selects the same Go.
+That removal is correct.
 
 If `go get` fails on a version conflict, update the conflicting modules together in
 one `go get`, still with planned versions only.
+
+### Check every new module version before building
+
+The planned updates can add or raise indirect dependencies, and building or testing
+runs their code. Before Phase 7, list every module version that is new on this
+branch and whose code was downloaded (`go.sum` lines without `/go.mod`):
+
+```bash
+git diff origin/main -- go.sum | grep '^+[^+]' | grep -v '/go.mod ' \
+  | awk '{ sub(/^\+/, ""); print $1 "@" $2 }' | sort -u
+```
+
+For each version that the plan does not already cover, apply the date check of
+Phase 3 (steps 1 to 3) and the source diff review of Phase 4 (step 2), from the
+version on `origin/main` (if any) to the new one. If any of them is too new or not
+Safe, the direct update that brought it cannot go in: tell the user, drop it from
+the plan file with their approval, restore `go.mod` and `go.sum`
+(`git checkout origin/main -- go.mod go.sum`), and run Phase 6 again. List the
+reviewed indirect versions in the plan file.
 
 ## Phase 7: Regenerate and verify
 
@@ -260,7 +282,8 @@ Pair each `-` line with its `+` line by module path, and reconcile both directio
 - a `+` whose version differs from the plan is a slip-in.
 
 An indirect change is fine when it follows from a planned update (minimum version
-selection). Justify each other anomaly in the pull request, or roll it back.
+selection) and passed the check before building. Justify each other anomaly in the
+pull request, or roll it back.
 
 ### 8c. Visual review
 
@@ -273,16 +296,27 @@ code, and files that do not belong in the commit.
    **direct** requirements (without `// indirect` lines), plus a
    `golang.org/x/vuln (govulncheck in Makefile)` row if `GOVULNCHECK_VERSION`
    changed. It must match the plan exactly; if not, go back to Phase 8.
-2. Commit go.mod and go.sum (and the `Makefile`, if `GOVULNCHECK_VERSION` changed),
-   with the table (Module, From, To) and the security summary in the message. End it
-   with the `Co-Authored-By` trailer that `git log` uses. Commit the regenerated code
-   separately, for example `Regenerate code with protoc-gen-go v1.36.12`. Match the
-   style of `git log --oneline -5`.
+2. Make two commits. Phase 7 staged everything, so unstage it first:
+   ```bash
+   git reset -q
+   git add go.mod go.sum            # plus the Makefile if GOVULNCHECK_VERSION changed,
+                                    # and any code fixed for an API change
+   git status                       # the regenerated *.pb.go files must not be staged
+   git commit                       # the update table and the security summary
+   git add -A
+   git status                       # only the regenerated files
+   git commit -m "Regenerate code with protoc-gen-go v1.36.12"
+   ```
+   The first message has the table (Module, From, To), the indirect versions reviewed
+   before building, and the security summary. End both with the `Co-Authored-By`
+   trailer that `git log` uses, and match the style of `git log --oneline -5`.
 3. **Ask the user before pushing and creating the pull request.** Then:
    ```bash
    git push -u origin HEAD
    gh pr create --base main --title "Update Go dependencies (YYYY-MM-DD)" --body "..."
    ```
-   The body has the update table, the security findings, the versions dated by their
-   commit time (the accepted risk of Phase 3), the skipped modules with reasons, any change of the go line, and the checks that ran. End it with
+   The body has the update table, the indirect versions reviewed before building, the
+   security findings, the versions dated by their commit time (the accepted risk of
+   Phase 3), the skipped modules with reasons, any change of the go line, and the
+   checks that ran. End it with
    `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.

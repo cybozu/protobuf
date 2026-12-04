@@ -96,11 +96,26 @@ If neither line changes, tell the user and stop: no empty pull request.
 
 If a newer release exists but is inside the embargo, say when the embargo ends.
 
-## Step 4: Review the release notes
+## Step 4: Review the release notes and the source
+
+Do this before Step 5, which downloads and runs the target toolchain.
 
 - **Toolchain:** read the release history entries for every patch release between the
   current and the target toolchain. Note the security fixes; they are the main reason
   for the update.
+- **Source of patch releases:** a patch release is a small set of backports. Read the
+  diff between the current and the target toolchain on the GitHub mirror:
+  ```
+  https://github.com/golang/go/compare/go1.26.10...go1.26.11
+  ```
+  Every commit must match a fix that the release history or its linked issues
+  describe. Anything else is Suspicious: stop and report it to the user. Classify
+  the update as in the `update-aqua-deps` review guide; never use a Suspicious or
+  Critical release.
+- **A new minor release** (when the go line, and with it the toolchain, moves to a new
+  minor release) has thousands of commits, too many to review. **Accepted risk:** rely
+  on the Go project's release process, and say in the pull request that the source
+  was not reviewed.
 - **Go line:** when the go line moves to a new minor release, read the release notes
   of that minor release (`https://go.dev/doc/go1.N`). Raising the go line drops
   support for older Go versions for every user of this module, so the pull request
