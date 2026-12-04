@@ -13,12 +13,12 @@ jobs:
     name: Release on GitHub
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
         token: ${{ secrets.GITHUB_TOKEN }}
     - run: git fetch --force --tags
-    - uses: actions/setup-go@v6
+    - uses: actions/setup-go@v7
       with:
         go-version-file: go.mod
         cache: true
@@ -33,7 +33,7 @@ jobs:
           exit 1
         fi
         echo "version=$version" >> "$GITHUB_OUTPUT"
-    - uses: bufbuild/buf-action@fd21066df7214747548607aaa45548ba2b9bc1ff # v1.4.0
+    - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
       with:
         version: ${{ steps.buf.outputs.version }}
         github_token: ${{ secrets.GITHUB_TOKEN }}
