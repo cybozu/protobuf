@@ -60,53 +60,52 @@ The **cutoff** is 72 hours before now, in UTC.
    Skip pre-release versions (any version with `-`, such as `-rc.1`) and
    `+incompatible` versions.
 
-2. Find each candidate's publication time. Only **positive evidence that the version
-   was public before the cutoff** counts; a version without it is not eligible.
-   - **A GitHub release of the tag.** GitHub sets `published_at` when the release is
-     published, so its author cannot backdate it:
+2. Find each candidate's publication time:
+   - **A GitHub release of the tag**, if the module's repository is on GitHub. GitHub
+     sets `published_at` when the release is published, so its author cannot
+     backdate it:
      ```bash
      gh api "repos/OWNER/REPO/releases/tags/<tag>" --jq '{published_at, draft, prerelease}'
      ```
      Never use a draft or a prerelease. For a module in a subdirectory of its
      repository, the tag is `<dir>/<version>`.
-   - **Otherwise, the time the Go module index first saw the version** (step 3).
-     Commit times (`go list -m -json "<module>@<version>" | jq -r .Time`), tagger
-     dates and committer dates are set by the author, and a new tag can point to an
-     old commit, so they are never evidence. The commit time only tells where to
-     start looking: the proxy cannot have seen a version before its commit existed.
+   - **Otherwise, the commit time**, with the Go module index check of step 3:
+     ```bash
+     go list -m -json "<module>@<version>" | jq -r .Time
+     ```
+     The commit time must be at or before the cutoff.
 
-3. Find when `index.golang.org` first saw each target without a GitHub release.
-   Scan the index forward from the earliest commit time among those targets, until
-   every target is found or the scan passes the cutoff:
+   **Accepted risk:** without a GitHub release, there is no proof that a version
+   was public before the cutoff. The author sets the commit time, and a new tag can
+   point to an old commit; step 3 catches such a tag only once the module index has
+   seen it. The maintainers accept this risk for Go modules. The report and the pull
+   request mark every version dated this way.
+
+3. Check the Go module index for versions dated by their commit time.
+   `index.golang.org` records when the proxy first saw each version, so a version it
+   first saw after the cutoff is too new even if its commit is older:
    ```bash
-   gitdir=$(git rev-parse --git-dir)
-   printf '%s\n' <module>@<version> ... > "$gitdir/go-index-targets.txt"
-   since=<the earliest commit time of the targets, RFC 3339 in UTC>
-   cutoff=<the cutoff, RFC 3339 in UTC, e.g. 2026-12-01T05:00:00Z>
-   : > "$gitdir/go-index-first-seen.txt"
+   since=<cutoff, RFC 3339 in UTC, e.g. 2026-12-01T05:00:00Z>
    while :; do
      page=$(curl -sf "https://index.golang.org/index?since=$since&limit=2000") || { echo "index fetch failed at $since" >&2; break; }
-     printf '%s\n' "$page" | jq -r '"\(.Path)@\(.Version) \(.Timestamp)"' \
-       | awk 'NR == FNR { t[$1]; next } $1 in t' "$gitdir/go-index-targets.txt" - \
-       >> "$gitdir/go-index-first-seen.txt"
-     # Stop once every target is found.
-     [ "$(awk '!seen[$1]++' "$gitdir/go-index-first-seen.txt" | wc -l)" -eq "$(wc -l < "$gitdir/go-index-targets.txt")" ] && break
+     printf '%s\n' "$page" | jq -r '"\(.Path)@\(.Version) \(.Timestamp)"'
      [ "$(printf '%s\n' "$page" | grep -c .)" -lt 2000 ] && break
      next=$(printf '%s\n' "$page" | tail -1 | jq -r .Timestamp)
      # A full page with one timestamp would return the same page forever.
      [ "$next" = "$since" ] && { echo "index stuck at $since" >&2; break; }
-     [[ "$next" > "$cutoff" ]] && break
      since=$next
-   done
-   awk '!seen[$1]++' "$gitdir/go-index-first-seen.txt"   # the first sighting of each
+   done > "$(git rev-parse --git-dir)/go-index-since-cutoff.txt"
    ```
-   The index holds about 70 pages a day, so a target whose commit is weeks old can take
-   a long scan: run it in the background. If it prints `index fetch failed` or
-   `index stuck`, the result is incomplete: run it again.
+   72 hours are about 200 pages, so this takes some minutes: run it in the background.
+   If it prints `index fetch failed` or `index stuck`, the file is incomplete: run it
+   again. If it cannot complete, tell the user and skip every version without a
+   GitHub release.
 
-   A target is eligible only if its first sighting is at or before the cutoff. A target
-   not found, or first seen after the cutoff, is not eligible: pick an older version.
-   If the scan cannot finish, tell the user and skip the targets it did not find.
+   A target in the file is too new: pick an older version. Match the whole
+   `<module>@<version>`, not a substring:
+   ```bash
+   awk -v t="<module>@<version>" '$1 == t' "$(git rev-parse --git-dir)/go-index-since-cutoff.txt"
+   ```
 
 4. Check the Go version each target needs:
    ```bash
@@ -172,7 +171,8 @@ Present a report:
 
 - **Security findings**: vulnerabilities fixed by the updates, and those that remain.
 - **Security-critical updates**: Module, Current, Target, Released (and the evidence:
-  GitHub release or index first sighting), Diff verdict, Security note
+  GitHub release, or commit time, which is the accepted risk), Diff verdict, Security
+  note
 - **Routine updates**: Module, Current, Target, Released (and the evidence), Diff
   verdict, Note
 - **Skipped**: Module, Latest, Released, Reason
@@ -283,6 +283,6 @@ code, and files that do not belong in the commit.
    git push -u origin HEAD
    gh pr create --base main --title "Update Go dependencies (YYYY-MM-DD)" --body "..."
    ```
-   The body has the update table, the security findings, the skipped modules with
-   reasons, any change of the go line, and the checks that ran. End it with
+   The body has the update table, the security findings, the versions dated by their
+   commit time (the accepted risk of Phase 3), the skipped modules with reasons, any change of the go line, and the checks that ran. End it with
    `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.

@@ -104,10 +104,13 @@ Dependencies are updated with [Claude Code](https://claude.com/claude-code) skil
 | `update-actions-deps` | GitHub Actions |
 
 They choose only releases published at least 72 hours ago, and review the upstream
-changes first. GitHub official actions (`actions/*`, `github/*`) are the exception:
-they are referenced by major tags such as `@v6`, so their minor and patch releases
-are used as soon as GitHub moves the tag. Third-party actions are pinned to commit
-SHAs.
+changes first. Two exceptions are accepted risks:
+
+- A Go module version without a GitHub release is dated by its commit time, which its
+  author sets, and checked against the Go module index.
+- GitHub official actions (`actions/*`, `github/*`) are referenced by major tags such
+  as `@v6`, so their minor and patch releases are used as soon as GitHub moves the
+  tag. Third-party actions are pinned to commit SHAs.
 
 The `go` line is at least `go 1.N.0`, where 1.N is the minor release before the
 latest Go; it may carry a patch version, such as `go 1.N.3`, when a dependency
