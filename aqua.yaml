@@ -1,0 +1,19 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/aquaproj/aqua/v2.66.1/json-schema/aqua-yaml.json
+# aqua - Declarative CLI Version Manager
+# https://aquaproj.github.io/
+#
+# Install with scripts/setup-aqua.sh. aqua refuses any download whose
+# checksum is not in aqua-checksums.json.
+checksum:
+  enabled: true
+  require_checksum: true
+  supported_envs:
+    - linux
+    - darwin
+registries:
+  - type: standard
+    ref: v4.596.0
+packages:
+  - name: bufbuild/buf@v1.75.0
+  - name: goreleaser/goreleaser@v2.20.3

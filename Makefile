@@ -1,19 +1,24 @@
 # Makefile for compiling protobuf files
 
 # Tool versions
-BUF_VERSION = 1.57.2
+# aqua.yaml pins buf and the other CLI tools. protoc-gen-go follows
+# google.golang.org/protobuf in go.mod.
 PROTOC_GEN_GO_VERSION := $(shell awk '/google.golang.org\/protobuf/ {print substr($$NF, 2)}' go.mod)
 
 # Variables
 PWD := $(shell pwd)
-BUF = $(PWD)/bin/buf
-RUN_BUF = PATH=$(PWD)/bin:$$PATH ./bin/buf
-PROTOC_GEN_GO = $(PWD)/bin/protoc-gen-go
+AQUA_PATH := $(shell ./scripts/setup-aqua.sh --path)
+# A directory per version, so that updating google.golang.org/protobuf
+# installs the matching protoc-gen-go.
+PROTOC_GEN_GO_DIR = $(PWD)/bin/protoc-gen-go-v$(PROTOC_GEN_GO_VERSION)
+PROTOC_GEN_GO = $(PROTOC_GEN_GO_DIR)/protoc-gen-go
+RUN_BUF = PATH=$(AQUA_PATH):$(PROTOC_GEN_GO_DIR):$(PWD)/bin:$$PATH buf
 
 help:
 	@echo 'Available targets:'
 	@echo '    all:             build everything.'
 	@echo '    test:            run tests.'
+	@echo '    setup:           install aqua and the CLI tools in aqua.yaml.'
 	@echo '    clean:           remove downloaded files.'
 	@echo '    check-generate:  test if the generated files are up-to-date or not.'
 	@echo '    lint:            lint protobuf files.'
@@ -22,13 +27,13 @@ help:
 	@echo '    validate:        generate code for normalization/validation for Go.'
 	@echo '    create-tag:      creates a new Git tag.'
 
-$(BUF):
-	mkdir -p bin
-	GOBIN=$(PWD)/bin go install github.com/bufbuild/buf/cmd/buf@v$(BUF_VERSION)
+.PHONY: setup
+setup:
+	./scripts/setup-aqua.sh
 
 $(PROTOC_GEN_GO):
-	mkdir -p bin
-	GOBIN=$(PWD)/bin go install google.golang.org/protobuf/cmd/protoc-gen-go@v$(PROTOC_GEN_GO_VERSION)
+	mkdir -p $(PROTOC_GEN_GO_DIR)
+	GOBIN=$(PROTOC_GEN_GO_DIR) go install google.golang.org/protobuf/cmd/protoc-gen-go@v$(PROTOC_GEN_GO_VERSION)
 
 .PHONY: all
 all:
@@ -53,21 +58,21 @@ check-generate:
 	git diff --exit-code --name-only
 
 .PHONY: lint
-lint: $(BUF)
+lint: setup
 	$(RUN_BUF) lint
 
 .PHONY: format
-format: $(BUF)
+format: setup
 	$(RUN_BUF) format -w
 
 .PHONY: go
-go: $(BUF) $(PROTOC_GEN_GO)
+go: setup $(PROTOC_GEN_GO)
 	$(RUN_BUF) generate --template buf.go.gen.yaml
 
 # We build protoc-gen-go-cybozu-validate everytime to
 # make sure it is up-to-date.
 .PHONY: validate
-validate: $(BUF)
+validate: setup
 	mkdir -p bin
 	go build -o bin/protoc-gen-go-cybozu-validate ./cmd/protoc-gen-go-cybozu-validate
 	$(RUN_BUF) generate --template buf.go-cybozu-validate.gen.yaml
