@@ -38,3 +38,22 @@ func TestRenderReport(t *testing.T) {
 		t.Error("no go line change, no warning")
 	}
 }
+
+// A requirement can move to a version that go.sum already has; the report
+// still dates it.
+func TestReportChangedRequirement(t *testing.T) {
+	files := baseFiles()
+	files[goSumFile] = testGoSum + "github.com/davecgh/go-spew v1.1.2/go.mod h1:x=\n"
+	r, base := newGitRepo(t, files)
+	writeFile(t, r, goModFile, strings.Replace(testGoMod, "go-spew v1.1.1", "go-spew v1.1.2", 1))
+	c, _ := newFakeClient(t, map[string]string{
+		"/api/repos/davecgh/go-spew/releases/tags/v1.1.2": mustJSON(t, release("v1.1.2", ago(1000*time.Hour))),
+	})
+	got, err := report(r, c, base, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "## Other new Go module versions") || !strings.Contains(got, "| `github.com/davecgh/go-spew` | v1.1.1 | v1.1.2 |") {
+		t.Errorf("report:\n%s", got)
+	}
+}

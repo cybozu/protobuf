@@ -64,8 +64,8 @@ Name only the reviewed repositories:
 GH_TOKEN=$(gh auth token) bin/depupdate actions apply actions/checkout actions/setup-go
 ```
 
-`apply` refuses a plan whose workflow files changed, checks the release and the
-tag SHA again, and changes only `@<sha> # <version>` pairs. It writes
+`apply` refuses a plan whose workflow files changed, checks the release and both
+tag SHAs again, and changes only `@<sha> # <version>` pairs. It writes
 `.depupdate/actions/applied.md` for the pull request. Do not edit pins or the
 plan by hand; plan again if anything changed. Make any input migrations after
 `apply`, and keep them minimal.

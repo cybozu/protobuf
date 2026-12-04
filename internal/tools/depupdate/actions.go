@@ -282,6 +282,11 @@ func applyActions(r repository, c *client, repos []string) (actionPlan, error) {
 		if err := rel.evidence().check(c.now); err != nil {
 			return p, fmt.Errorf("%s: %w", repo, err)
 		}
+		if sha, err := c.tagCommit(repo, cand.From); err != nil {
+			return p, err
+		} else if sha != cand.FromSHA {
+			return p, fmt.Errorf("%s@%s moved from %s to %s since the plan", repo, cand.From, cand.FromSHA, sha)
+		}
 		if sha, err := c.tagCommit(repo, cand.To); err != nil {
 			return p, err
 		} else if sha != cand.ToSHA {

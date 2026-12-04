@@ -131,18 +131,24 @@ func report(r repository, c *client, base string, held []heldUpdate, runURL stri
 		path, ver := goSumModule(key)
 		oldVersions[path] = appendUnique(oldVersions[path], ver)
 	}
-	for _, key := range sortedNewKeys(oldSums, newSums) {
-		path, ver := goSumModule(key)
-		if reported[path+" "+ver] {
+	// The same versions verify checks: changed requirements, which may
+	// already be in go.sum, and new go.sum entries.
+	for _, m := range newModuleVersions(oldMod, newMod, oldSums, newSums) {
+		if reported[m.Path+" "+m.Version] {
 			continue
 		}
-		reported[path+" "+ver] = true
-		e, err := c.moduleEvidence(path, ver)
+		reported[m.Path+" "+m.Version] = true
+		e, err := c.moduleEvidence(m.Path, m.Version)
 		if err != nil {
 			return "", err
 		}
-		sort.Strings(oldVersions[path])
-		d.Transitive = append(d.Transitive, reportRow{Name: path, From: strings.Join(oldVersions[path], ", "), To: ver, Evidence: e})
+		// The old requirement, or else the versions go.sum had.
+		sort.Strings(oldVersions[m.Path])
+		from := strings.Join(oldVersions[m.Path], ", ")
+		if old, ok := oldMod.find(m.Path); ok {
+			from = old.Version
+		}
+		d.Transitive = append(d.Transitive, reportRow{Name: m.Path, From: from, To: m.Version, Evidence: e})
 	}
 	d.GoSumAdded = len(sortedNewKeys(oldSums, newSums))
 	d.GoSumRemoved = len(sortedNewKeys(newSums, oldSums))
@@ -233,7 +239,7 @@ func renderReport(d reportData) string {
 		b.WriteString("\n")
 	}
 	if len(d.Transitive) > 0 {
-		b.WriteString("## New Go module versions in go.sum\n\n")
+		b.WriteString("## Other new Go module versions\n\n")
 		renderRows(&b, d.Transitive)
 		b.WriteString("\n")
 	}

@@ -98,8 +98,19 @@ func TestActionsPlanApply(t *testing.T) {
 	writeFile(t, r, ".github/actions/local/action.yml", "runs:\n  using: composite\n  steps:\n  - uses: actions/checkout@"+shaA+" # v7.0.1\n")
 	f.routes["/api/repos/actions/checkout/git/ref/tags/v8.0.0"] = `{"object":{"type":"commit","sha":"` + shaC + `"}}`
 	c.cache = map[string][]byte{}
-	if _, err := applyActions(r, c, []string{"actions/checkout"}); err == nil || !strings.Contains(err.Error(), "moved") {
+	if _, err := applyActions(r, c, []string{"actions/checkout"}); err == nil || !strings.Contains(err.Error(), "v8.0.0 moved") {
 		t.Errorf("got %v", err)
+	}
+
+	// So is a pinned tag that moved since the plan.
+	f.routes["/api/repos/actions/checkout/git/ref/tags/v8.0.0"] = `{"object":{"type":"commit","sha":"` + shaB + `"}}`
+	f.routes["/api/repos/actions/checkout/git/ref/tags/v7.0.1"] = `{"object":{"type":"commit","sha":"` + shaC + `"}}`
+	c.cache = map[string][]byte{}
+	if _, err := applyActions(r, c, []string{"actions/checkout"}); err == nil || !strings.Contains(err.Error(), "v7.0.1 moved") {
+		t.Errorf("got %v", err)
+	}
+	if got := readFile(t, r, ".github/workflows/ci.yaml"); got != testWorkflow {
+		t.Errorf("a refused apply changed the workflow:\n%s", got)
 	}
 }
 
