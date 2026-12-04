@@ -91,6 +91,13 @@ To change a tool version, edit `aqua.yaml`, then run
 `./scripts/setup-aqua.sh --update-checksum` and commit both files.
 CI fails when `aqua-checksums.json` is out of date.
 
+### Dependency updates
+
+A GitHub Actions workflow opens a draft pull request every month to update Go,
+Go modules and the tools in `aqua.yaml`, using only releases that are at least
+72 hours old. GitHub Actions are updated with the `update-github-actions`
+Claude Code skill. See [internal/tools/depupdate](internal/tools/depupdate/README.md).
+
 ## License
 
 All code in this repository is licensed under the Apache License Version 2.0.

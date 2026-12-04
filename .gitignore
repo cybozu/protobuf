@@ -16,3 +16,4 @@
 
 # For GoReleaser
 /dist
+/.depupdate/

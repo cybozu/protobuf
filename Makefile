@@ -8,8 +8,11 @@ PROTOC_GEN_GO_VERSION := $(shell awk '/google.golang.org\/protobuf/ {print subst
 # Variables
 PWD := $(shell pwd)
 AQUA_PATH := $(shell ./scripts/setup-aqua.sh --path)
-RUN_BUF = PATH=$(AQUA_PATH):$(PWD)/bin:$$PATH buf
-PROTOC_GEN_GO = $(PWD)/bin/protoc-gen-go
+# A directory per version, so that updating google.golang.org/protobuf
+# installs the matching protoc-gen-go.
+PROTOC_GEN_GO_DIR = $(PWD)/bin/protoc-gen-go-v$(PROTOC_GEN_GO_VERSION)
+PROTOC_GEN_GO = $(PROTOC_GEN_GO_DIR)/protoc-gen-go
+RUN_BUF = PATH=$(AQUA_PATH):$(PROTOC_GEN_GO_DIR):$(PWD)/bin:$$PATH buf
 
 help:
 	@echo 'Available targets:'
@@ -29,8 +32,8 @@ setup:
 	./scripts/setup-aqua.sh
 
 $(PROTOC_GEN_GO):
-	mkdir -p bin
-	GOBIN=$(PWD)/bin go install google.golang.org/protobuf/cmd/protoc-gen-go@v$(PROTOC_GEN_GO_VERSION)
+	mkdir -p $(PROTOC_GEN_GO_DIR)
+	GOBIN=$(PROTOC_GEN_GO_DIR) go install google.golang.org/protobuf/cmd/protoc-gen-go@v$(PROTOC_GEN_GO_VERSION)
 
 .PHONY: all
 all:

@@ -1,0 +1,147 @@
+name: Monthly dependency updates
+
+# Updates Go, Go modules, aqua and the tools in aqua.yaml under the policy in
+# internal/tools/depupdate/README.md, and opens a draft pull request.
+# GitHub Actions pins are updated manually; see that README.
+
+on:
+  schedule:
+    # 12:17 JST on the first day of every month.
+    - cron: "17 3 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monthly-dependency-updates
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Selects, applies and tests the updates without write access.
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.export.outputs.changed }}
+      base: ${{ steps.base.outputs.sha }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Built before any change, so the updater is the reviewed one on main.
+      - name: Build the updater
+        run: go build -o "$RUNNER_TEMP/depupdate" ./internal/tools/depupdate
+      - name: Skip while an update pull request is open
+        id: pending
+        run: '"$RUNNER_TEMP/depupdate" check'
+      - name: Record the base commit
+        if: steps.pending.outputs.pending == 'false'
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Stage the selected versions
+        if: steps.pending.outputs.pending == 'false'
+        id: stage
+        run: '"$RUNNER_TEMP/depupdate" stage'
+      # Go modules must be resolved with the staged toolchain.
+      - name: Activate the staged Go toolchain
+        if: steps.stage.outcome == 'success'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Update Go modules, aqua checksums and generated code
+        if: steps.stage.outcome == 'success'
+        id: finish
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: |
+          "$RUNNER_TEMP/depupdate" finish
+          "$RUNNER_TEMP/depupdate" verify "$BASE_SHA"
+          if git diff --quiet; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Report held updates
+        if: steps.finish.outputs.changed == 'false'
+        run: |
+          {
+            echo '## No dependency updates'
+            echo
+            jq -r '.held[] | "- `\(.name)@\(.version)`: \(.reason)"' .depupdate/staged.json
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Test the candidate
+        if: steps.finish.outputs.changed == 'true'
+        run: |
+          # Stage the candidate so that the checks below see any further change.
+          git add -A
+          make lint
+          make check-generate
+          make test
+          ./scripts/setup-aqua.sh --update-checksum
+          git diff --exit-code
+      - name: Export the tested patch
+        if: steps.finish.outputs.changed == 'true'
+        id: export
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: |
+          "$RUNNER_TEMP/depupdate" verify "$BASE_SHA"
+          git diff --check "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/candidate"
+          git diff --binary "$BASE_SHA" > "$RUNNER_TEMP/candidate/update.patch"
+          "$RUNNER_TEMP/depupdate" report "$BASE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.export.outputs.changed == 'true'
+        with:
+          name: dependency-candidate
+          path: ${{ runner.temp }}/candidate/update.patch
+          if-no-files-found: error
+          retention-days: 7
+
+  # Publishes the tested patch. It runs no package manager and no test.
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.base }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Built from the tested base before the artifact is downloaded.
+      - name: Build the updater
+        run: go build -o "$RUNNER_TEMP/depupdate" ./internal/tools/depupdate
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dependency-candidate
+          path: ${{ runner.temp }}/candidate
+      - name: Verify and publish a draft pull request, then start CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ needs.prepare.outputs.base }}
+        run: '"$RUNNER_TEMP/depupdate" publish "$BASE_SHA" "$RUNNER_TEMP/candidate/update.patch"'
