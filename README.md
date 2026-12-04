@@ -91,6 +91,35 @@ To change a tool version, edit `aqua.yaml`, then run
 `./scripts/setup-aqua.sh --update-checksum` and commit both files.
 CI fails when `aqua-checksums.json` is out of date.
 
+### Dependency updates
+
+Dependencies are updated with [Claude Code](https://claude.com/claude-code) skills in
+`.claude/skills/`, each of which opens a pull request for review:
+
+| Skill | Updates |
+|---|---|
+| `update-go` | the `go` and `toolchain` lines of `go.mod` |
+| `update-go-deps` | Go modules, and the generated code when `google.golang.org/protobuf` changes |
+| `update-aqua-deps` | the tools in `aqua.yaml`, the aqua registry and aqua itself |
+| `update-actions-deps` | GitHub Actions |
+
+They choose only releases published at least 72 hours ago, and review the upstream
+changes first. Three exceptions are accepted risks:
+
+- A Go module version without a GitHub release is dated by its commit time, which its
+  author sets, and checked against the Go module index.
+- Go releases have too many changes to review; the go command verifies the toolchain
+  it downloads against the Go checksum database.
+- GitHub official actions (`actions/*`, `github/*`) are referenced by major tags such
+  as `@v6`, so their minor and patch releases are used as soon as GitHub moves the
+  tag. Third-party actions are pinned to commit SHAs.
+
+The `go` line is at least `go 1.N.0`, where 1.N is the minor release before the
+latest Go; it may carry a patch version, such as `go 1.N.3`, when a dependency
+requires one. The `toolchain` line is the latest patch release of that minor release.
+On the first day of every month, a workflow opens an issue with the checklist in
+[.github/DEPENDENCY_PASS.md](.github/DEPENDENCY_PASS.md).
+
 ## License
 
 All code in this repository is licensed under the Apache License Version 2.0.

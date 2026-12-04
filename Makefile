@@ -2,7 +2,9 @@
 
 # Tool versions
 # aqua.yaml pins buf and the other CLI tools. protoc-gen-go follows
-# google.golang.org/protobuf in go.mod.
+# google.golang.org/protobuf in go.mod. govulncheck is pinned here, and the
+# update-go-deps skill updates it like any other dependency.
+GOVULNCHECK_VERSION = v1.10.0
 PROTOC_GEN_GO_VERSION := $(shell awk '/google.golang.org\/protobuf/ {print substr($$NF, 2)}' go.mod)
 
 # Variables
@@ -18,6 +20,7 @@ help:
 	@echo 'Available targets:'
 	@echo '    all:             build everything.'
 	@echo '    test:            run tests.'
+	@echo '    vulncheck:       check the code for known vulnerabilities.'
 	@echo '    setup:           install aqua and the CLI tools in aqua.yaml.'
 	@echo '    clean:           remove downloaded files.'
 	@echo '    check-generate:  test if the generated files are up-to-date or not.'
@@ -46,6 +49,10 @@ test:
 	go test -count 1 -v ./...
 	go vet ./...
 	test -z $$(gofmt -s -l . | tee /dev/stderr)
+
+.PHONY: vulncheck
+vulncheck:
+	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
 .PHONY: clean
 clean:
