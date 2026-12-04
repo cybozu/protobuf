@@ -7,52 +7,69 @@ or when source is unavailable, analyze the bundle directly.
 
 ## How to decompile and analyze
 
-1. **Fetch old and new bundles**:
+1. **Fetch the entry points at both refs.** Do not assume `dist/index.js`: read
+   `main`, `pre` and `post` from `action.yml` at each ref (for example,
+   `actions/setup-go` runs `dist/setup/index.js` and `dist/cache-save/index.js`).
+   `curl -f` makes an HTTP error fail instead of saving an error page, which would
+   otherwise compare equal and hide the code:
    ```bash
-   curl -sL "https://raw.githubusercontent.com/OWNER/REPO/TARGET_REF/dist/index.js" \
-     -o /tmp/action-dist-new.js
-   curl -sL "https://raw.githubusercontent.com/OWNER/REPO/CURRENT_REF/dist/index.js" \
-     -o /tmp/action-dist-old.js
+   repo=OWNER/REPO
+   sub=""   # the action's directory inside the repository, e.g. "restore/" for actions/cache/restore
+   work=$(mktemp -d)
+   for ref in CURRENT_REF TARGET_REF; do
+     mkdir -p "$work/$ref"
+     curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/${sub}action.yml" -o "$work/$ref/action.yml" \
+       || curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/${sub}action.yaml" -o "$work/$ref/action.yml" \
+       || echo "FAILED: action.yml at $ref" >&2
+     for f in $(grep -E '^[[:space:]]+(main|pre|post):' "$work/$ref/action.yml" | awk '{print $2}' | tr -d "\"'"); do
+       mkdir -p "$work/$ref/$(dirname "$f")"
+       curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/$sub$f" -o "$work/$ref/$f" \
+         || echo "FAILED: $f at $ref" >&2
+     done
+   done
+   grep -E '^[[:space:]]+(using|main|pre|post):' "$work"/*/action.yml
    ```
+   Any `FAILED` line stops the analysis: find out why before going on. If the entry
+   points differ between the refs, that is itself a Critical pattern to explain. A
+   composite or Docker action has no bundle: review its `action.yml` steps or
+   `Dockerfile` instead.
 
-2. **Format** (optional — improves diff quality but not required):
+2. **Format** (optional; improves the diff, but grep works without it):
    ```bash
-   # Use whichever formatter is available; skip if none are installed
    if command -v prettier >/dev/null 2>&1; then
-     prettier --write /tmp/action-dist-new.js /tmp/action-dist-old.js
+     find "$work" -name '*.js' -exec prettier --write {} +
    elif command -v js-beautify >/dev/null 2>&1; then
-     js-beautify -f /tmp/action-dist-new.js -o /tmp/action-dist-new.js
-     js-beautify -f /tmp/action-dist-old.js -o /tmp/action-dist-old.js
+     find "$work" -name '*.js' -exec js-beautify -r {} +
    fi
-   # If no formatter is available, the files are still usable — ncc output is
-   # concatenated JS that's readable enough for grep-based analysis
    ```
 
-3. **Diff the bundles**:
+3. **Diff the entry points**:
    ```bash
-   diff /tmp/action-dist-old.js /tmp/action-dist-new.js > /tmp/action-dist.diff
-   wc -l /tmp/action-dist.diff  # Check the size
+   diff -r "$work/CURRENT_REF" "$work/TARGET_REF" > "$work/dist.diff"
+   wc -l "$work/dist.diff"   # check the size
+   grep '^>' "$work/dist.diff" > "$work/additions.txt"
    ```
 
-4. **Search for suspicious patterns** in the diff. Searching the entire new bundle
-   produces false positives from pre-existing code, so focus on what changed:
+4. **Search the additions for suspicious patterns.** Searching the whole new bundle
+   gives false positives from existing code, so look at what changed:
    ```bash
-   # Extract additions only (lines starting with >)
-   grep '^>' /tmp/action-dist.diff > /tmp/action-dist-additions.txt
-
-   # Network calls to non-standard domains
-   grep 'https\?://' /tmp/action-dist-additions.txt | grep -v 'github\.com\|nodejs\.org\|npmjs\.org'
+   # Every host in a new URL. There is no allow-list: an allowed name can hide
+   # inside an attacker's host (github.com.attacker.example), and one line can
+   # hold a legitimate URL and a malicious one. Review each host.
+   grep -oE 'https?://[^"'"'"'`<>[:space:])]+' "$work/additions.txt" \
+     | sed -E 's|^https?://([^/:?#]+).*|\1|' | sort | uniq -c | sort -rn
    # Secret access
-   grep 'GITHUB_TOKEN\|ACTIONS_RUNTIME_TOKEN\|process\.env' /tmp/action-dist-additions.txt
+   grep 'GITHUB_TOKEN\|ACTIONS_RUNTIME_TOKEN\|process\.env' "$work/additions.txt"
    # Obfuscation indicators
-   grep 'eval(\|new Function(\|atob(\|Buffer\.from(' /tmp/action-dist-additions.txt
-   # Exfiltration patterns
-   grep 'child_process\|\.exec(\|\.spawn(' /tmp/action-dist-additions.txt
+   grep 'eval(\|new Function(\|atob(\|Buffer\.from(' "$work/additions.txt"
+   # Process spawning
+   grep 'child_process\|\.exec(\|\.spawn(' "$work/additions.txt"
    ```
-   If the diff is too large, fall back to comparing counts between old and new:
+   If the diff is too large, also compare counts between the two refs:
    ```bash
-   grep -c 'https\?://' /tmp/action-dist-old.js /tmp/action-dist-new.js
-   grep -c 'process\.env' /tmp/action-dist-old.js /tmp/action-dist-new.js
+   for ref in CURRENT_REF TARGET_REF; do
+     echo "$ref: $(grep -rhoE 'https?://' "$work/$ref" | wc -l) URLs, $(grep -rho 'process\.env' "$work/$ref" | wc -l) env reads"
+   done
    ```
 
 5. **Compare against source**: If the repo has TypeScript/JS source, verify that
