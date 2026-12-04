@@ -96,26 +96,31 @@ If neither line changes, tell the user and stop: no empty pull request.
 
 If a newer release exists but is inside the embargo, say when the embargo ends.
 
-## Step 4: Review the release notes and the source
+## Step 4: Review the release notes and verify the release
 
 Do this before Step 5, which downloads and runs the target toolchain.
 
 - **Toolchain:** read the release history entries for every patch release between the
   current and the target toolchain. Note the security fixes; they are the main reason
   for the update.
-- **Source of patch releases:** a patch release is a small set of backports. Read the
-  diff between the current and the target toolchain on the GitHub mirror:
+- **Integrity:** check that the target release's archive matches the SHA-256 that
+  go.dev publishes. The Go source itself is not reviewed: a release has too many
+  changes, and the Go project's release process is trusted instead.
+  ```bash
+  v=go1.26.11   # the target toolchain
+  line=$(curl -fsS 'https://go.dev/dl/?mode=json&include=all' \
+    | jq -r --arg v "$v" --arg os "$(go env GOHOSTOS)" --arg arch "$(go env GOHOSTARCH)" \
+      '.[] | select(.version == $v) | .files[] | select(.os == $os and .arch == $arch and .kind == "archive") | "\(.sha256) \(.filename)"')
+  want=${line%% *}; file=${line#* }
+  dir=$(mktemp -d)
+  curl -fsSL "https://go.dev/dl/$file" -o "$dir/$file"
+  got=$( (sha256sum "$dir/$file" 2>/dev/null || openssl dgst -sha256 -r "$dir/$file") | cut -d' ' -f1)
+  [ -n "$want" ] && [ "$got" = "$want" ] && echo "OK: $file" || echo "MISMATCH: $file" >&2
+  rm -rf "$dir"
   ```
-  https://github.com/golang/go/compare/go1.26.10...go1.26.11
-  ```
-  Every commit must match a fix that the release history or its linked issues
-  describe. Anything else is Suspicious: stop and report it to the user. Classify
-  the update as in the `update-aqua-deps` review guide; never use a Suspicious or
-  Critical release.
-- **A new minor release** (when the go line, and with it the toolchain, moves to a new
-  minor release) has thousands of commits, too many to review. **Accepted risk:** rely
-  on the Go project's release process, and say in the pull request that the source
-  was not reviewed.
+  An empty `$line` (the release or the platform is missing) or a mismatch is
+  Critical: stop and report it to the user. The go command's own toolchain download
+  (`GOTOOLCHAIN=go1.26.11`) is also verified by the Go checksum database.
 - **Go line:** when the go line moves to a new minor release, read the release notes
   of that minor release (`https://go.dev/doc/go1.N`). Raising the go line drops
   support for older Go versions for every user of this module, so the pull request

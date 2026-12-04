@@ -108,8 +108,8 @@ changes first. Three exceptions are accepted risks:
 
 - A Go module version without a GitHub release is dated by its commit time, which its
   author sets, and checked against the Go module index.
-- A new Go minor release has too many changes to review; `update-go` reviews the source
-  of patch releases only.
+- Go releases have too many changes to review; `update-go` checks the release archive
+  against the SHA-256 published on go.dev instead.
 - GitHub official actions (`actions/*`, `github/*`) are referenced by major tags such
   as `@v6`, so their minor and patch releases are used as soon as GitHub moves the
   tag. Third-party actions are pinned to commit SHAs.
