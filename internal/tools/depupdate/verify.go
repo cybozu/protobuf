@@ -201,7 +201,7 @@ func verifyGo(c *client, before, after map[string]string) error {
 				return fmt.Errorf("go line: %w", err)
 			}
 		}
-		if oldMod.Toolchain != newMod.Toolchain {
+		if oldMod.Toolchain != newMod.Toolchain && !droppedToolchain(oldMod, newMod) {
 			if newMod.Toolchain == "" {
 				return errors.New("the toolchain line cannot be removed")
 			}

@@ -35,6 +35,13 @@ type goMod struct {
 	Requires  []requirement
 }
 
+// droppedToolchain reports whether the go command removed the toolchain line
+// of before because it equals the go line of after, which then selects the
+// same Go.
+func droppedToolchain(before, after goMod) bool {
+	return before.Toolchain != "" && after.Toolchain == "" && before.Toolchain == "go"+after.Go
+}
+
 func (m goMod) direct() []requirement {
 	var result []requirement
 	for _, r := range m.Requires {
@@ -175,10 +182,11 @@ type aquaPackage struct {
 }
 
 var (
-	aquaRegistryRE = regexp.MustCompile(`(?m)^(\s+ref:\s*)(\S+)\s*$`)
-	aquaPackageRE  = regexp.MustCompile(`(?m)^(\s+- name:\s*)([\w.-]+/[\w.-]+)@(\S+)\s*$`)
+	// [ \t], not \s: under (?m), \s would take the line breaks around a match.
+	aquaRegistryRE = regexp.MustCompile(`(?m)^([ \t]+ref:[ \t]*)(\S+)[ \t]*$`)
+	aquaPackageRE  = regexp.MustCompile(`(?m)^([ \t]*- name:[ \t]*)([\w.-]+/[\w.-]+)@(\S+)[ \t]*$`)
 	aquaSchemaRE   = regexp.MustCompile(`(aquaproj/aqua/)(v\d+\.\d+\.\d+)(/json-schema/)`)
-	aquaChecksumRE = regexp.MustCompile(`(?m)^(\s+require_checksum:\s*)true\s*$`)
+	aquaChecksumRE = regexp.MustCompile(`(?m)^([ \t]+require_checksum:[ \t]*)true[ \t]*$`)
 	setupAquaRE    = regexp.MustCompile(`(?m)^(AQUA_VERSION=)(\S+)$`)
 )
 

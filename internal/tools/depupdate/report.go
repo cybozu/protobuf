@@ -95,7 +95,15 @@ func report(r repository, c *client, base string, held []heldUpdate, runURL stri
 	}
 	if oldMod.Toolchain != newMod.Toolchain {
 		row := reportRow{Name: "toolchain", From: oldMod.Toolchain, To: newMod.Toolchain}
+		if droppedToolchain(oldMod, newMod) {
+			row.To = "(removed)"
+			row.Note = "the go line names the same Go, so the go command removed the line"
+		}
+		// A dropped line leaves the go line to name the release.
 		tc, _ := parseGoVersion(newMod.Toolchain)
+		if droppedToolchain(oldMod, newMod) {
+			tc, _ = parseGoVersion(newMod.Go)
+		}
 		for _, rel := range releases {
 			if rel.version == tc {
 				row.Evidence = rel.evidence(c.goDev)

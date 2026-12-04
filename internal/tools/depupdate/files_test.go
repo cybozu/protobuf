@@ -117,6 +117,16 @@ func TestAqua(t *testing.T) {
 	if maskAqua(updated) != maskAqua(testAqua) {
 		t.Error("version changes must not change the mask")
 	}
+	// Only the versions change: not the final newline, nor blank lines.
+	spaced := strings.Replace(testAqua, "ref: v4.596.0\n", "ref: v4.596.0\n\n", 1)
+	got := setAquaPackage(setAquaRegistry(spaced, "v4.600.0"), "goreleaser/goreleaser", "v2.21.0")
+	want := strings.NewReplacer("v4.596.0", "v4.600.0", "v2.20.3", "v2.21.0").Replace(spaced)
+	if got != want {
+		t.Errorf("got:\n%q\nwant:\n%q", got, want)
+	}
+	if maskAqua(strings.TrimSuffix(testAqua, "\n")) == maskAqua(testAqua) {
+		t.Error("a removed final newline must change the mask")
+	}
 	if maskAqua(testAqua+"  - name: evil/tool@v1.0.0\n") == maskAqua(testAqua) {
 		t.Error("a new package must change the mask")
 	}

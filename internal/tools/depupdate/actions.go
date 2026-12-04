@@ -265,7 +265,12 @@ func applyActions(r repository, c *client, repos []string) (actionPlan, error) {
 		}
 	}
 	applied := actionPlan{Generated: c.now, Sources: p.Sources}
+	named := map[string]bool{}
 	for _, repo := range repos {
+		if named[repo] {
+			continue
+		}
+		named[repo] = true
 		var cand *actionCandidate
 		for i := range p.Candidates {
 			if p.Candidates[i].Repo == repo {
@@ -294,6 +299,8 @@ func applyActions(r repository, c *client, repos []string) (actionPlan, error) {
 		}
 		applied.Candidates = append(applied.Candidates, *cand)
 	}
+	// Rewrite every file in memory first, so that a failure changes nothing.
+	updated := map[string]string{}
 	for _, f := range sortedKeys(sources) {
 		text, err := r.read(f)
 		if err != nil {
@@ -305,18 +312,21 @@ func applyActions(r repository, c *client, repos []string) (actionPlan, error) {
 				if ref.File != f {
 					continue
 				}
-				old := fmt.Sprintf("%s@%s # %s", ref.Path, cand.FromSHA, cand.From)
-				line := lines[ref.Line-1]
-				if strings.Count(line, old) != 1 {
-					return p, fmt.Errorf("%s:%d does not pin %s as planned", f, ref.Line, old)
+				// The pin as plan parsed it, whatever the spacing around #.
+				m := usesRE.FindStringSubmatch(lines[ref.Line-1])
+				if m == nil || strings.Trim(m[2], `"'`) != ref.Path || m[3] != cand.FromSHA || m[4] != cand.From {
+					return p, fmt.Errorf("%s:%d does not pin %s@%s # %s as planned", f, ref.Line, ref.Path, cand.FromSHA, cand.From)
 				}
-				lines[ref.Line-1] = strings.Replace(line, old, fmt.Sprintf("%s@%s # %s", ref.Path, cand.ToSHA, cand.To), 1)
+				lines[ref.Line-1] = fmt.Sprintf("%s%s@%s # %s", m[1], m[2], cand.ToSHA, cand.To)
 			}
 		}
-		if updated := strings.Join(lines, "\n"); updated != text {
-			if err := r.write(f, updated); err != nil {
-				return p, err
-			}
+		if text2 := strings.Join(lines, "\n"); text2 != text {
+			updated[f] = text2
+		}
+	}
+	for _, f := range sortedKeys(updated) {
+		if err := r.write(f, updated[f]); err != nil {
+			return p, err
 		}
 	}
 	return applied, saveActionPlan(r.root, "applied", applied, "Applied GitHub Actions updates")

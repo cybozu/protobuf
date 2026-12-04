@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -147,6 +148,10 @@ func planGo(sel *selection, mod goMod, c *client) error {
 		if tc.compare(p.Toolchain.version) >= 0 {
 			return nil
 		}
+	} else if current.compare(p.Toolchain.version) >= 0 {
+		// The go line selects the Go release, after the go command dropped
+		// a toolchain line equal to it.
+		return nil
 	}
 	sel.Updates = append(sel.Updates, update{Kind: kindToolchain, Name: "toolchain", From: mod.Toolchain, To: "go" + p.Toolchain.version.String(), Evidence: p.Toolchain.evidence(c.goDev)})
 	return nil
@@ -161,10 +166,21 @@ func planModule(sel *selection, req requirement, c *client) error {
 	if err != nil {
 		return err
 	}
+	cur, _ := parseVersion(req.Version)
+	incompatible := strings.HasSuffix(req.Version, "+incompatible")
 	held := false
 	for _, v := range versions {
 		if compareVersions(v, req.Version) <= 0 {
 			break
+		}
+		// A v2+ module without a go.mod has +incompatible versions in the
+		// same module path; like a new major version, it is a breaking change.
+		if pv, _ := parseVersion(v); pv.major != cur.major || strings.HasSuffix(v, "+incompatible") != incompatible {
+			if !held {
+				sel.Held = append(sel.Held, heldUpdate{Name: req.Path, Version: v, Reason: "a new major version needs a manual update"})
+				held = true
+			}
+			continue
 		}
 		e, err := c.moduleEvidence(req.Path, v)
 		if err != nil {
@@ -371,7 +387,7 @@ func updateModule(r repository, c *client, run runner, u update) (*heldUpdate, e
 			return hold(fmt.Sprintf("it needs go %s: %v", after.Go, err))
 		}
 	}
-	if after.Toolchain != before.Toolchain {
+	if after.Toolchain != before.Toolchain && !droppedToolchain(before, after) {
 		return hold(fmt.Sprintf("it changed the toolchain line to %s", after.Toolchain))
 	}
 	oldSums, err := parseGoSum(savedSum)

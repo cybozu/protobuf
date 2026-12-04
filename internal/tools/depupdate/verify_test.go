@@ -160,10 +160,11 @@ func TestVerifyGo(t *testing.T) {
 	bumpSum := testGoSum + "github.com/stretchr/testify v1.12.1 h1:x=\n"
 
 	allowed := map[string][2]string{
-		"unchanged":      {testGoMod, testGoSum},
-		"go line patch":  {goLine("go 1.26.0"), testGoSum},
-		"module":         {bump, bumpSum},
-		"pseudo-version": {bump + "require example.com/pseudo v0.0.0-20260101000000-abcdefabcdef // indirect\n", bumpSum},
+		"unchanged":               {testGoMod, testGoSum},
+		"go line patch":           {goLine("go 1.26.0"), testGoSum},
+		"module":                  {bump, bumpSum},
+		"toolchain dropped by go": {strings.Replace(goLine("go 1.26.11"), "toolchain go1.26.11\n", "", 1), testGoSum},
+		"pseudo-version":          {bump + "require example.com/pseudo v0.0.0-20260101000000-abcdefabcdef // indirect\n", bumpSum},
 	}
 	for name, files := range allowed {
 		if err := check(files[0], files[1]); err != nil {
@@ -171,16 +172,17 @@ func TestVerifyGo(t *testing.T) {
 		}
 	}
 	rejected := map[string][2]string{
-		"go line under embargo":   {goLine("go 1.26.12"), testGoSum},
-		"go line not released":    {goLine("go 1.26.99"), testGoSum},
-		"go line above policy":    {goLine("go 1.27.0"), testGoSum},
-		"go line down":            {goLine("go 1.25.9"), testGoSum},
-		"toolchain removed":       {toolchain(""), testGoSum},
-		"toolchain down":          {toolchain("toolchain go1.26.10\n"), testGoSum},
-		"toolchain other minor":   {toolchain("toolchain go1.27.4\n"), testGoSum},
-		"toolchain under embargo": {toolchain("toolchain go1.26.12\n"), testGoSum},
-		"fresh requirement":       {strings.Replace(testGoMod, "golang.org/x/text v0.36.0", "golang.org/x/text v0.36.0\n\tgithub.com/fresh/dep v1.0.0", 1), testGoSum},
-		"prerelease in go.sum":    {bump, bumpSum + "example.com/rc v1.0.0-rc.1 h1:x=\n"},
+		"go line under embargo":       {goLine("go 1.26.12"), testGoSum},
+		"go line not released":        {goLine("go 1.26.99"), testGoSum},
+		"go line above policy":        {goLine("go 1.27.0"), testGoSum},
+		"go line down":                {goLine("go 1.25.9"), testGoSum},
+		"toolchain removed":           {toolchain(""), testGoSum},
+		"toolchain dropped, other go": {strings.Replace(goLine("go 1.26.10"), "toolchain go1.26.11\n", "", 1), testGoSum},
+		"toolchain down":              {toolchain("toolchain go1.26.10\n"), testGoSum},
+		"toolchain other minor":       {toolchain("toolchain go1.27.4\n"), testGoSum},
+		"toolchain under embargo":     {toolchain("toolchain go1.26.12\n"), testGoSum},
+		"fresh requirement":           {strings.Replace(testGoMod, "golang.org/x/text v0.36.0", "golang.org/x/text v0.36.0\n\tgithub.com/fresh/dep v1.0.0", 1), testGoSum},
+		"prerelease in go.sum":        {bump, bumpSum + "example.com/rc v1.0.0-rc.1 h1:x=\n"},
 	}
 	for name, files := range rejected {
 		if err := check(files[0], files[1]); err == nil {

@@ -123,3 +123,25 @@ func TestActionsPlanMovedTag(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// apply rewrites a pin with any spacing around # that plan accepts, and
+// naming a repository twice is the same as naming it once.
+func TestActionsApplySpacing(t *testing.T) {
+	workflow := strings.Replace(testWorkflow, shaA+" # v7.0.1", shaA+"  #v7.0.1  ", 1)
+	r := newRepo(t, map[string]string{".github/workflows/ci.yaml": workflow})
+	c, _ := newFakeClient(t, actionRoutes(t))
+	p, err := planActions(r, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveActionPlan(r.root, "plan", p, "plan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := applyActions(r, c, []string{"actions/checkout", "actions/checkout"}); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(testWorkflow, shaA+" # v7.0.1", shaB+" # v8.0.0", 1)
+	if got := readFile(t, r, ".github/workflows/ci.yaml"); got != want {
+		t.Errorf("workflow:\n%s", got)
+	}
+}

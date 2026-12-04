@@ -125,6 +125,8 @@ func TestUpdateModule(t *testing.T) {
 		{"go get fails", newMod, newSum, errors.New("exit 1"), "go get failed"},
 		{"needs newer Go", strings.Replace(newMod, "go 1.26\n", "go 1.27.0\n", 1), newSum, nil, "needs go 1.27.0"},
 		{"go patch is fine", strings.Replace(newMod, "go 1.26\n", "go 1.26.0\n", 1), newSum, nil, ""},
+		{"go line takes the toolchain's place", strings.Replace(strings.Replace(newMod, "go 1.26\n", "go 1.26.11\n", 1), "toolchain go1.26.11\n\n", "", 1), newSum, nil, ""},
+		{"toolchain removed", strings.Replace(newMod, "toolchain go1.26.11\n\n", "", 1), newSum, nil, "changed the toolchain line"},
 		{"go patch under embargo", strings.Replace(newMod, "go 1.26\n", "go 1.26.12\n", 1), newSum, nil, "needs go 1.26.12"},
 		{"prerelease transitive", newMod, newSum + "example.com/rc v1.0.0-rc.1 h1:x=\n", nil, "prerelease"},
 		{"fresh requirement without go.sum", newMod + "require github.com/fresh/dep v1.0.0 // indirect\n", newSum, nil, "dependency github.com/fresh/dep"},
@@ -209,5 +211,33 @@ func TestFinish(t *testing.T) {
 	saved, err := r.loadSelection("staged.json")
 	if err != nil || len(saved.Held) != 1 {
 		t.Errorf("saved %+v, %v", saved, err)
+	}
+}
+
+// Modules stay in their major version, and +incompatible versions are a
+// different major version from compatible ones.
+func TestPlanModuleMajor(t *testing.T) {
+	old := ago(1000 * time.Hour)
+	info := func(v string) string { return mustJSON(t, map[string]any{"Version": v, "Time": old}) }
+	c, _ := newFakeClient(t, map[string]string{
+		"/proxy/example.com/m/@v/list":                     "v1.5.0\nv1.6.0\nv2.0.0+incompatible\nv2.1.0+incompatible\nv3.0.0+incompatible\n",
+		"/proxy/example.com/m/@v/v1.6.0.info":              info("v1.6.0"),
+		"/proxy/example.com/m/@v/v2.1.0+incompatible.info": info("v2.1.0+incompatible"),
+	})
+	cases := []struct{ current, to, held string }{
+		{"v1.5.0", "v1.6.0", "v3.0.0+incompatible"},
+		{"v2.0.0+incompatible", "v2.1.0+incompatible", "v3.0.0+incompatible"},
+	}
+	for _, tc := range cases {
+		var sel selection
+		if err := planModule(&sel, requirement{Path: "example.com/m", Version: tc.current}, c); err != nil {
+			t.Fatal(err)
+		}
+		if len(sel.Updates) != 1 || sel.Updates[0].To != tc.to {
+			t.Errorf("%s: updates %+v", tc.current, sel.Updates)
+		}
+		if len(sel.Held) != 1 || sel.Held[0].Version != tc.held || !strings.Contains(sel.Held[0].Reason, "major") {
+			t.Errorf("%s: held %+v", tc.current, sel.Held)
+		}
 	}
 }

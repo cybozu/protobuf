@@ -150,8 +150,10 @@ func (r ghRelease) evidence() evidence {
 }
 
 // releases lists the GitHub releases of repo, newest first, until it
-// reaches the current version.
+// reaches the current version. When current is not a stable version, the
+// first page is enough: selectRelease holds such a pin.
 func (c *client) releases(repo, current string) ([]ghRelease, error) {
+	cur, stable := parseVersion(current)
 	var all []ghRelease
 	for page := 1; page <= 10; page++ {
 		var batch []ghRelease
@@ -159,12 +161,12 @@ func (c *client) releases(repo, current string) ([]ghRelease, error) {
 			return nil, err
 		}
 		all = append(all, batch...)
-		if len(batch) < 100 {
+		if len(batch) < 100 || !stable {
 			break
 		}
 		reached := false
 		for _, r := range batch {
-			if v, ok := parseVersion(r.TagName); ok && compareVersions(v.String(), current) <= 0 {
+			if v, ok := parseVersion(r.TagName); ok && v.compare(cur) <= 0 {
 				reached = true
 			}
 		}

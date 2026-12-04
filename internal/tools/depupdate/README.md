@@ -32,9 +32,13 @@ GitHub Actions are updated manually; see [below](#github-actions).
   dependency, and only to a Go release outside the embargo. The `toolchain`
   line is the latest patch release of that minor release, used by CI and
   releases through `setup-go`. Neither is ever lowered or removed, and the
-  toolchain is never below the go line.
+  toolchain is never below the go line. The go command removes the toolchain
+  line when a dependency raises the go line to the same release; that is
+  allowed, because the go line then selects the same Go.
 - **Go modules.** Only direct requirements are upgraded, one by one, with
-  `go get module@version` and `go mod tidy`; never `go get -u`. An update is held
+  `go get module@version` and `go mod tidy`; never `go get -u`. They stay
+  within their major version, and `+incompatible` versions count as a different
+  major version; new major versions are held for a person. An update is held
   back, and `go.mod` and `go.sum` are restored, when:
   - it needs a Go version above the go line's minor release,
   - it brings a new version of any module, direct or indirect, that is under

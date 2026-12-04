@@ -206,3 +206,22 @@ func TestClientRejectsOtherHosts(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// A pin that is not a stable version reads one page of releases, and
+// selectRelease holds it.
+func TestReleasesUnstablePin(t *testing.T) {
+	var page []ghRelease
+	for i := 0; i < 100; i++ {
+		page = append(page, release(fmt.Sprintf("v1.%d.0", 100-i), ago(1000*time.Hour)))
+	}
+	c, _ := newFakeClient(t, map[string]string{
+		"/api/repos/o/r/releases?per_page=100&page=1": mustJSON(t, page),
+	})
+	got, err := c.releases("o/r", "v1.2.3-rc.1")
+	if err != nil || len(got) != 100 {
+		t.Fatalf("got %d releases, %v", len(got), err)
+	}
+	if selected, held := selectRelease(got, "v1.2.3-rc.1", false, testNow); selected != nil || held == nil {
+		t.Errorf("selected %v, held %v", selected, held)
+	}
+}
