@@ -43,8 +43,8 @@ func TestParseGoMod(t *testing.T) {
 }
 
 func TestSetGoLines(t *testing.T) {
-	got := setGoLines(testGoMod, "1.27", "go1.27.3")
-	if !strings.Contains(got, "\ngo 1.27\n\ntoolchain go1.27.3\n\nrequire (") {
+	got := setGoLines(testGoMod, "1.27.0", "go1.27.3")
+	if !strings.Contains(got, "\ngo 1.27.0\n\ntoolchain go1.27.3\n\nrequire (") {
 		t.Errorf("replace:\n%s", got)
 	}
 	got = setGoLines("module m\n\ngo 1.25.5\n\nrequire example.com/a v1.0.0\n", "1.26", "go1.26.11")

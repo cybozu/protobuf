@@ -25,11 +25,12 @@ GitHub Actions are updated manually; see [below](#github-actions).
   times in the future are never used. The Go release history gives dates only;
   a release counts from the end of its day.
 - **Go version.** Let 1.N be the latest Go minor release. The `go` line is
-  `go 1.(N-1)`: the minimum Go version for users of this module. The
-  `toolchain` line is the latest patch release of that minor release, used by CI
-  and releases through `setup-go`. Neither is ever lowered. The go command may
-  raise the go line within the minor release (`1.26` to `1.26.0`) when a
-  dependency requires it.
+  at least `go 1.(N-1).0`: the minimum Go version for users of this module.
+  When the policy raises the minor release, it writes the `.0` form, as
+  `go mod tidy` does when a dependency requires `1.(N-1).0`. Within the minor
+  release, the go line changes only when the go command raises it for a
+  dependency. The `toolchain` line is the latest patch release of that minor
+  release, used by CI and releases through `setup-go`. Neither is ever lowered.
 - **Go modules.** Only direct requirements are upgraded, one by one, with
   `go get module@version` and `go mod tidy`; never `go get -u`. An update is held
   back, and `go.mod` and `go.sum` are restored, when:

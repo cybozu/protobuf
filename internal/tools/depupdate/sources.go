@@ -101,8 +101,11 @@ func selectGo(releases []goRelease, current goVersion, now time.Time) (goPolicy,
 	if p.Latest.date.IsZero() {
 		return goPolicy{}, fmt.Errorf("no first release of Go 1.%d", latestMinor)
 	}
-	p.GoLine = goVersion{minor: latestMinor - 1, patch: -1}
-	if current.compare(p.GoLine) > 0 {
+	// A raised go line names the first release, as go mod tidy writes it
+	// when a dependency needs that release; otherwise the line flips
+	// between 1.N and 1.N.0.
+	p.GoLine = goVersion{minor: latestMinor - 1, patch: 0}
+	if current.minor >= p.GoLine.minor {
 		p.GoLine = current
 	}
 	for _, r := range eligible {

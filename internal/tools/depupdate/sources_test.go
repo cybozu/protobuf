@@ -50,7 +50,9 @@ func TestSelectGo(t *testing.T) {
 		current, goLine, toolchain string
 	}{
 		// The go line becomes the previous minor release of Go 1.27; 1.26.12 is too new.
-		{"1.25.5", "1.26", "1.26.11"},
+		{"1.25.5", "1.26.0", "1.26.11"},
+		{"1.25", "1.26.0", "1.26.11"},
+		// Within the minor release, the go line stays as it is.
 		{"1.26", "1.26", "1.26.11"},
 		{"1.26.0", "1.26.0", "1.26.11"},
 		// Never lower the go line; the toolchain follows its minor release.

@@ -61,7 +61,7 @@ func TestStage(t *testing.T) {
 	for _, h := range sel.Held {
 		held = append(held, h.Name+"@"+h.Version)
 	}
-	wantUpdates := "go line 1.25.5->1.26, toolchain ->go1.26.11, github.com/stretchr/testify v1.11.1->v1.12.0, aquaproj/aqua v2.66.0->v2.66.1, aquaproj/aqua-registry v4.595.0->v4.596.0"
+	wantUpdates := "go line 1.25.5->1.26.0, toolchain ->go1.26.11, github.com/stretchr/testify v1.11.1->v1.12.0, aquaproj/aqua v2.66.0->v2.66.1, aquaproj/aqua-registry v4.595.0->v4.596.0"
 	if got := strings.Join(updates, ", "); got != wantUpdates {
 		t.Errorf("updates:\n got %s\nwant %s", got, wantUpdates)
 	}
@@ -69,7 +69,7 @@ func TestStage(t *testing.T) {
 		t.Errorf("held: %s", got)
 	}
 	// Staging writes the pins, but leaves module requirements to finish.
-	wantMod := "module m\n\ngo 1.26\n\ntoolchain go1.26.11\n\nrequire github.com/stretchr/testify v1.11.1\n\nrequire gopkg.in/yaml.v3 v3.0.1 // indirect\n"
+	wantMod := "module m\n\ngo 1.26.0\n\ntoolchain go1.26.11\n\nrequire github.com/stretchr/testify v1.11.1\n\nrequire gopkg.in/yaml.v3 v3.0.1 // indirect\n"
 	if got := readFile(t, r, goModFile); got != wantMod {
 		t.Errorf("go.mod:\n%s", got)
 	}
