@@ -24,8 +24,14 @@ or when source is unavailable, analyze the bundle directly.
        || curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/${sub}action.yaml" -o "$work/$ref/${sub}action.yml" \
        || echo "FAILED: action.yml at $ref" >&2
      for f in $(grep -E '^[[:space:]]+(main|pre|post):' "$work/$ref/${sub}action.yml" | awk '{print $2}' | tr -d "\"'"); do
-       mkdir -p "$(dirname "$work/$ref/$sub$f")"
-       curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/$sub$f" -o "$work/$ref/$sub$f" \
+       # The path comes from the action under review: it must stay inside the
+       # repository, so that it cannot write outside $work.
+       path=$(python3 -c 'import os, sys; print(os.path.normpath(sys.argv[1]))' "$sub$f")
+       case "$path" in
+         /* | .. | ../*) echo "FAILED: $f leaves the repository at $ref" >&2; continue ;;
+       esac
+       mkdir -p "$(dirname "$work/$ref/$path")"
+       curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/$path" -o "$work/$ref/$path" \
          || echo "FAILED: $f at $ref" >&2
      done
    done
