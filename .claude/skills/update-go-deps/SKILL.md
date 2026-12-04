@@ -60,37 +60,53 @@ The **cutoff** is 72 hours before now, in UTC.
    Skip pre-release versions (any version with `-`, such as `-rc.1`) and
    `+incompatible` versions.
 
-2. Find each candidate's publication time:
-   - If the module has a GitHub repository, use the release of the tag:
+2. Find each candidate's publication time. Only **positive evidence that the version
+   was public before the cutoff** counts; a version without it is not eligible.
+   - **A GitHub release of the tag.** GitHub sets `published_at` when the release is
+     published, so its author cannot backdate it:
      ```bash
      gh api "repos/OWNER/REPO/releases/tags/<tag>" --jq '{published_at, draft, prerelease}'
      ```
      Never use a draft or a prerelease. For a module in a subdirectory of its
      repository, the tag is `<dir>/<version>`.
-   - Without a GitHub release, `go list -m -json "<module>@<version>" | jq -r .Time`
-     gives the **commit time**, not the release time: a tag can come days after its
-     commit. Confirm it with the Go module index (step 3).
+   - **Otherwise, the time the Go module index first saw the version** (step 3).
+     Commit times (`go list -m -json "<module>@<version>" | jq -r .Time`), tagger
+     dates and committer dates are set by the author, and a new tag can point to an
+     old commit, so they are never evidence. The commit time only tells where to
+     start looking: the proxy cannot have seen a version before its commit existed.
 
-3. Confirm with the Go module index. `index.golang.org` records when the proxy first
-   saw each version, so a version it first saw after the cutoff is too new even if its
-   commit is older:
+3. Find when `index.golang.org` first saw each target without a GitHub release.
+   Scan the index forward from the earliest commit time among those targets, until
+   every target is found or the scan passes the cutoff:
    ```bash
-   since=<cutoff, RFC 3339 in UTC, e.g. 2026-12-01T05:00:00Z>
+   gitdir=$(git rev-parse --git-dir)
+   printf '%s\n' <module>@<version> ... > "$gitdir/go-index-targets.txt"
+   since=<the earliest commit time of the targets, RFC 3339 in UTC>
+   cutoff=<the cutoff, RFC 3339 in UTC, e.g. 2026-12-01T05:00:00Z>
+   : > "$gitdir/go-index-first-seen.txt"
    while :; do
      page=$(curl -sf "https://index.golang.org/index?since=$since&limit=2000") || { echo "index fetch failed at $since" >&2; break; }
-     printf '%s\n' "$page" | jq -r '"\(.Path)@\(.Version) \(.Timestamp)"'
+     printf '%s\n' "$page" | jq -r '"\(.Path)@\(.Version) \(.Timestamp)"' \
+       | awk 'NR == FNR { t[$1]; next } $1 in t' "$gitdir/go-index-targets.txt" - \
+       >> "$gitdir/go-index-first-seen.txt"
+     # Stop once every target is found.
+     [ "$(awk '!seen[$1]++' "$gitdir/go-index-first-seen.txt" | wc -l)" -eq "$(wc -l < "$gitdir/go-index-targets.txt")" ] && break
      [ "$(printf '%s\n' "$page" | grep -c .)" -lt 2000 ] && break
      next=$(printf '%s\n' "$page" | tail -1 | jq -r .Timestamp)
      # A full page with one timestamp would return the same page forever.
      [ "$next" = "$since" ] && { echo "index stuck at $since" >&2; break; }
+     [[ "$next" > "$cutoff" ]] && break
      since=$next
-   done > "$(git rev-parse --git-dir)/go-index-since-cutoff.txt"
+   done
+   awk '!seen[$1]++' "$gitdir/go-index-first-seen.txt"   # the first sighting of each
    ```
-   72 hours are about 200 pages, so this takes some minutes: run it in the background.
-   If it prints `index fetch failed` or `index stuck`, the file is incomplete: run it
-   again, and if it stays stuck, tell the user and rely on GitHub release times only.
-   A target found in the file (`grep -F "<module>@<version> "`) is too new: pick an
-   older one.
+   The index holds about 70 pages a day, so a target whose commit is weeks old can take
+   a long scan: run it in the background. If it prints `index fetch failed` or
+   `index stuck`, the result is incomplete: run it again.
+
+   A target is eligible only if its first sighting is at or before the cutoff. A target
+   not found, or first seen after the cutoff, is not eligible: pick an older version.
+   If the scan cannot finish, tell the user and skip the targets it did not find.
 
 4. Check the Go version each target needs:
    ```bash
@@ -123,21 +139,42 @@ Run these in parallel:
    `GOVULNCHECK_VERSION` in the `Makefile` is a dependency like the others: check
    `golang.org/x/vuln` with Phase 3 too, and when a newer version qualifies, add it to
    the plan and update the `Makefile` in Phase 6.
-2. **Web searches** for CVEs and GHSAs of each eligible update:
+2. **Source diff review** of each eligible update, including `golang.org/x/vuln` when
+   its pin moves. Known-vulnerability checks cannot find newly injected code, so read
+   what changed between the two versions:
+   ```
+   https://github.com/OWNER/REPO/compare/CURRENT_TAG...TARGET_TAG.diff
+   ```
+   `golang.org/x/*` modules are mirrored at `github.com/golang/<name>`. Use WebFetch,
+   or `curl -sL` as a fallback. For a diff over 10,000 lines, tell the user that a full
+   review was not possible, and focus on:
+   - `go.mod` (new dependencies; review each new module too),
+   - `init` functions, `os/exec`, network access, file writes outside the caller's
+     paths, and environment variable reads,
+   - `unsafe`, cgo, assembly, `//go:linkname`, and `//go:generate`,
+   - new binary or encoded blobs, and build or release scripts.
+
+   Classify each update as **Safe**, **Suspicious** or **Critical**, as the
+   `update-aqua-deps` review guide does. Never use a Suspicious or Critical version,
+   even if the user asks: keep the current version and report why.
+3. **Web searches** for CVEs and GHSAs of each eligible update:
    `"<module>" CVE OR GHSA OR vulnerability <current_version> <target_version>`
-3. **Release notes** of each update, from its GitHub releases or changelog. Read them
+4. **Release notes** of each update, from its GitHub releases or changelog. Read them
    in full for `google.golang.org/protobuf`: a new protoc-gen-go changes the
    generated `*.pb.go` files that users of this module compile.
-4. Classify each update as **Security-critical** (fixes a known vulnerability, or
+5. Classify each update as **Security-critical** (fixes a known vulnerability, or
    govulncheck flagged the current version) or **Routine**, and note breaking changes.
+   Only a Safe update (step 2) can be either.
 
 ## Phase 5: Report and plan
 
 Present a report:
 
 - **Security findings**: vulnerabilities fixed by the updates, and those that remain.
-- **Security-critical updates**: Module, Current, Target, Released, Security note
-- **Routine updates**: Module, Current, Target, Released, Note
+- **Security-critical updates**: Module, Current, Target, Released (and the evidence:
+  GitHub release or index first sighting), Diff verdict, Security note
+- **Routine updates**: Module, Current, Target, Released (and the evidence), Diff
+  verdict, Note
 - **Skipped**: Module, Latest, Released, Reason
 
 Wait for the user's approval. Then write the approved plan to
@@ -211,7 +248,10 @@ lists the pseudo-version. Otherwise roll it back to a planned tagged version.
 
 ```bash
 git diff origin/main -- go.mod | grep -E '^[-+]([[:space:]]+|require )[a-zA-Z0-9./_-]+ v' | sort
+git diff origin/main -- Makefile | grep -E '^[-+]GOVULNCHECK_VERSION'
 ```
+
+The `GOVULNCHECK_VERSION` lines are the `golang.org/x/vuln` row of the plan.
 
 Pair each `-` line with its `+` line by module path, and reconcile both directions:
 
@@ -229,9 +269,10 @@ code, and files that do not belong in the commit.
 
 ## Phase 9: Commit and pull request
 
-1. Build the update table from the actual diff of the **direct** requirements (8b
-   without `// indirect` lines), not from the plan. It must match the plan exactly;
-   if not, go back to Phase 8.
+1. Build the update table from the actual diff (8b), not from the plan: the
+   **direct** requirements (without `// indirect` lines), plus a
+   `golang.org/x/vuln (govulncheck in Makefile)` row if `GOVULNCHECK_VERSION`
+   changed. It must match the plan exactly; if not, go back to Phase 8.
 2. Commit go.mod and go.sum (and the `Makefile`, if `GOVULNCHECK_VERSION` changed),
    with the table (Module, From, To) and the security summary in the message. End it
    with the `Co-Authored-By` trailer that `git log` uses. Commit the regenerated code

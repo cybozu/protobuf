@@ -69,13 +69,11 @@ gh api "repos/OWNER/REPO/releases?per_page=30" \
   --jq '.[] | select(.prerelease == false and .draft == false) | "\(.tag_name)\t\(.published_at)"'
 ```
 
-Pick the newest release on or before the cutoff. Without GitHub releases, fall back to
-tags and their commit dates:
-
-```bash
-gh api "repos/OWNER/REPO/tags?per_page=30" --jq '.[] | "\(.name)\t\(.commit.sha)"'
-gh api "repos/OWNER/REPO/git/commits/COMMIT_SHA" --jq '.committer.date'
-```
+Pick the newest release on or before the cutoff. GitHub sets `published_at` when a
+release is published, so it is the evidence of the release's age. A tag alone is not:
+its tagger and commit dates are set by its author, and a new tag can point to an old
+commit. If the action has no GitHub release for a newer version, do not update it:
+report it as skipped (no verifiable publication time).
 
 Resolve the chosen tag to a commit:
 
@@ -247,6 +245,8 @@ trigger.
 
 ## Edge cases
 
+- **Actions without GitHub releases**: keep the current version and report it; see
+  Step 3.
 - **Monorepo actions** such as `actions/cache/restore`: the version applies to the
   whole repository.
 - **Pre-releases**: never use them.

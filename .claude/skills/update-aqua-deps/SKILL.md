@@ -337,8 +337,10 @@ EOF
 
 - **Checksum download fails in a scoped update**: the registry ref may not know the
   new version's assets. Do not edit the ref by hand; report it and run a full update.
-- **Packages without GitHub releases**: fall back to tags and their commit dates
-  (`gh api repos/OWNER/REPO/git/refs/tags/TAG`, then the commit's `committer.date`).
+- **Packages without GitHub releases**: do not update them. Tagger and commit dates
+  are set by the author, and a new tag can point to an old commit, so a tag alone does
+  not show when a version became public. Report the package as skipped (no verifiable
+  publication time).
 - **Renamed packages in the registry**: `aqua update` does not follow renames. Keep
   the old version and report it.
 - **Cosign or attestation verification fails**: never bypass it. Investigate and
