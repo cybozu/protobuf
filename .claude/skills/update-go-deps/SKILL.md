@@ -55,7 +55,7 @@ The **cutoff** is 72 hours before now, in UTC.
 
 1. List candidate versions newer than the current one, newest first:
    ```bash
-   go list -m -json -versions "<module>" | jq -r '.Versions[-20:][]'
+   go list -m -json -versions "<module>" | jq -r '.Versions | reverse | .[:20][]'
    ```
    Skip pre-release versions (any version with `-`, such as `-rc.1`) and
    `+incompatible` versions.
@@ -80,12 +80,17 @@ The **cutoff** is 72 hours before now, in UTC.
      page=$(curl -sf "https://index.golang.org/index?since=$since&limit=2000") || { echo "index fetch failed at $since" >&2; break; }
      printf '%s\n' "$page" | jq -r '"\(.Path)@\(.Version) \(.Timestamp)"'
      [ "$(printf '%s\n' "$page" | grep -c .)" -lt 2000 ] && break
-     since=$(printf '%s\n' "$page" | tail -1 | jq -r .Timestamp)
+     next=$(printf '%s\n' "$page" | tail -1 | jq -r .Timestamp)
+     # A full page with one timestamp would return the same page forever.
+     [ "$next" = "$since" ] && { echo "index stuck at $since" >&2; break; }
+     since=$next
    done > "$(git rev-parse --git-dir)/go-index-since-cutoff.txt"
    ```
    72 hours are about 200 pages, so this takes some minutes: run it in the background.
-   If it prints `index fetch failed`, the file is incomplete: run it again. A target
-   found in the file (`grep -F "<module>@<version> "`) is too new: pick an older one.
+   If it prints `index fetch failed` or `index stuck`, the file is incomplete: run it
+   again, and if it stays stuck, tell the user and rely on GitHub release times only.
+   A target found in the file (`grep -F "<module>@<version> "`) is too new: pick an
+   older one.
 
 4. Check the Go version each target needs:
    ```bash
@@ -110,10 +115,14 @@ The **cutoff** is 72 hours before now, in UTC.
 
 Run these in parallel:
 
-1. **govulncheck** on the current code:
+1. **govulncheck** on the current code, with the version the `Makefile` pins:
    ```bash
-   go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+   make vulncheck
    ```
+   Never run `govulncheck@latest`: it would run an unreviewed release on your machine.
+   `GOVULNCHECK_VERSION` in the `Makefile` is a dependency like the others: check
+   `golang.org/x/vuln` with Phase 3 too, and when a newer version qualifies, add it to
+   the plan and update the `Makefile` in Phase 6.
 2. **Web searches** for CVEs and GHSAs of each eligible update:
    `"<module>" CVE OR GHSA OR vulnerability <current_version> <target_version>`
 3. **Release notes** of each update, from its GitHub releases or changelog. Read them
@@ -170,13 +179,17 @@ one `go get`, still with planned versions only.
    be exactly the output of `make all`, with no hand edits.
 2. **Check:**
    ```bash
+   git add -A            # check-generate compares the tree with the index
    make lint
-   make check-generate   # needs a clean tree: commit first
+   make check-generate
    make test
    ```
+   `make check-generate` regenerates the code and fails on any change that is not
+   staged, so stage everything first. Read `git status` afterwards: nothing unexpected
+   may be staged.
    If a test fails because of an API change, fix the code in this pull request.
-3. **govulncheck** again, to confirm the vulnerabilities are resolved. Report what
-   remains.
+3. **`make vulncheck`** again, to confirm the vulnerabilities are resolved. Report
+   what remains.
 
 ## Phase 8: Review
 
@@ -219,10 +232,11 @@ code, and files that do not belong in the commit.
 1. Build the update table from the actual diff of the **direct** requirements (8b
    without `// indirect` lines), not from the plan. It must match the plan exactly;
    if not, go back to Phase 8.
-2. Commit go.mod and go.sum, with the table (Module, From, To) and the security
-   summary in the message. Commit the regenerated code separately, for example
-   `Regenerate code with protoc-gen-go v1.36.12`. Match the style of
-   `git log --oneline -5`.
+2. Commit go.mod and go.sum (and the `Makefile`, if `GOVULNCHECK_VERSION` changed),
+   with the table (Module, From, To) and the security summary in the message. End it
+   with the `Co-Authored-By` trailer that `git log` uses. Commit the regenerated code
+   separately, for example `Regenerate code with protoc-gen-go v1.36.12`. Match the
+   style of `git log --oneline -5`.
 3. **Ask the user before pushing and creating the pull request.** Then:
    ```bash
    git push -u origin HEAD

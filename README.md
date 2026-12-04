@@ -103,9 +103,15 @@ Dependencies are updated with [Claude Code](https://claude.com/claude-code) skil
 | `update-aqua-deps` | the tools in `aqua.yaml`, the aqua registry and aqua itself |
 | `update-actions-deps` | GitHub Actions |
 
-They use only releases published at least 72 hours ago, and review the upstream
-changes first. The `go` line follows the minor release before the latest Go, as
-`go 1.N.0`; the `toolchain` line is the latest patch release of that minor release.
+They choose only releases published at least 72 hours ago, and review the upstream
+changes first. GitHub official actions (`actions/*`, `github/*`) are the exception:
+they are referenced by major tags such as `@v6`, so their minor and patch releases
+are used as soon as GitHub moves the tag. Third-party actions are pinned to commit
+SHAs.
+
+The `go` line is at least `go 1.N.0`, where 1.N is the minor release before the
+latest Go; it may carry a patch version, such as `go 1.N.3`, when a dependency
+requires one. The `toolchain` line is the latest patch release of that minor release.
 On the first day of every month, a workflow opens an issue with the checklist in
 [.github/DEPENDENCY_PASS.md](.github/DEPENDENCY_PASS.md).
 

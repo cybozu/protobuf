@@ -8,8 +8,10 @@ in this order: the Go version first, because the other updates are checked again
       `claude /update-aqua-deps`
 - [ ] GitHub Actions: `claude /update-actions-deps`
 
-Every skill uses only releases published at least 72 hours ago, and reviews the
-upstream changes before it updates anything.
+Every skill chooses only releases published at least 72 hours ago, and reviews the
+upstream changes before it updates anything. GitHub official actions are referenced
+by major tags (`@v6`), so their minor and patch releases are used as soon as GitHub
+moves the tag; the actions skill handles their major versions only.
 
 When a pin stays behind this month, note both versions and the reason in a comment.
 A ticked box with no pull request behind it otherwise looks the same whether the pin

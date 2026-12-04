@@ -110,7 +110,10 @@ gh api "repos/aquaproj/aqua/releases?per_page=20" \
 ```
 
 Pick the newest release on or before the cutoff, within aqua v2, and edit
-`AQUA_VERSION=vX.Y.Z` in `scripts/setup-aqua.sh`. The script installs aqua with
+`AQUA_VERSION=vX.Y.Z` in `scripts/setup-aqua.sh`. Update the version in the schema URL
+on the `yaml-language-server` line of `aqua.yaml` to the same release
+(`.../aquaproj/aqua/vX.Y.Z/json-schema/aqua-yaml.json`), so that editors validate
+`aqua.yaml` against the aqua that runs it. The script installs aqua with
 `go install` and `GOTOOLCHAIN=auto`, so a release that needs a newer Go than
 `go.mod` still installs: the go command fetches that Go, verified by the checksum
 database.
@@ -142,15 +145,27 @@ for GoReleaser, deprecations in `.goreleaser.yaml`.
 
 ### 4b: aquaproj/aqua-registry ref
 
-Skip in a scoped update. Check whether the definitions of our packages changed:
+Skip in a scoped update. Diff the definition of each package in `aqua.yaml` between
+the two refs. Do not use the compare API for this: it lists at most 300 files, and a
+month of registry releases changes far more.
 
 ```bash
-gh api "repos/aquaproj/aqua-registry/compare/CURRENT_REF...TARGET_REF" \
-  --jq '.files[] | select(.filename | startswith("pkgs/") and test("(bufbuild/buf|goreleaser/goreleaser)/")) | .filename'
+dir=$(mktemp -d)
+for pkg in bufbuild/buf goreleaser/goreleaser; do   # the packages in aqua.yaml
+  for ref in CURRENT_REF TARGET_REF; do
+    gh api -H "Accept: application/vnd.github.raw" \
+      "repos/aquaproj/aqua-registry/contents/pkgs/$pkg/registry.yaml?ref=$ref" \
+      > "$dir/${pkg//\//_}-$ref.yaml" || echo "FAILED: $pkg at $ref" >&2
+  done
+  echo "=== $pkg"
+  diff "$dir/${pkg//\//_}-CURRENT_REF.yaml" "$dir/${pkg//\//_}-TARGET_REF.yaml"
+done
 ```
 
-Adjust the pattern to the packages in `aqua.yaml`, and read each changed file's diff.
-Look for repository path changes, asset URL or checksum changes, and new package types.
+A `FAILED` line (for example, a package moved to another path) is not "no change":
+stop and find out why. Read every difference. Look for repository path changes, asset
+URL or checksum changes, removed cosign, SLSA or attestation settings, and new package
+types.
 
 ### 4c: aqua itself
 
@@ -218,8 +233,9 @@ follows automatically.
 
 ```bash
 scripts/setup-aqua.sh            # installs the new pins
+git add -A                       # check-generate compares the tree with the index
 make lint
-make check-generate              # needs a clean tree: commit first
+make check-generate
 make test
 PATH="$(scripts/setup-aqua.sh --path):$PATH" goreleaser check   # if GoReleaser changed
 ```
@@ -227,6 +243,9 @@ PATH="$(scripts/setup-aqua.sh --path):$PATH" goreleaser check   # if GoReleaser 
 If GoReleaser changed, also build a snapshot locally:
 `PATH="$(scripts/setup-aqua.sh --path):$PATH" goreleaser release --snapshot --clean`,
 then `rm -rf dist`.
+
+`make check-generate` fails on any change that is not staged, so stage everything
+first, and read `git status` afterwards: nothing unexpected may be staged.
 
 If a tool's CLI changed (a renamed flag, a removed subcommand), either adapt the
 `Makefile` or workflow, or revert that package and report it as skipped.
@@ -238,7 +257,7 @@ git status
 git --no-pager diff origin/main
 ```
 
-- `aqua.yaml`: version changes only
+- `aqua.yaml`: version changes only, including the schema URL when aqua changed
 - `aqua-checksums.json`: only entries of changed packages
 - `scripts/setup-aqua.sh`: the `AQUA_VERSION` line only (scoped update: unchanged)
 - `.proto` and `*.pb.go`: only if buf changed, exactly the output of `make all`
@@ -249,8 +268,14 @@ git --no-pager diff origin/main
 Match the style of `git log --oneline -5`. A scoped update uses the title
 `Update <tool> to <version>`.
 
+Commit the version bumps, plus any `Makefile` or workflow change from Step 7, but not
+the files Step 6 regenerated:
+
 ```bash
+git reset -q                         # unstage what Step 7 staged
 git add aqua.yaml aqua-checksums.json scripts/setup-aqua.sh
+git add Makefile .github/workflows   # only if Step 7 changed them
+git status                           # the regenerated files must not be staged yet
 git commit -m "$(cat <<'EOF'
 Update aqua dependencies
 
@@ -265,10 +290,14 @@ Security review: <summary>
 
 Skipped: <items with reasons, or "none">
 
+Code changes: <adaptations to changed CLIs, or "none">
+
 Co-Authored-By: Claude <noreply@anthropic.com>
 EOF
 )"
 ```
+
+Use the `Co-Authored-By` trailer that `git log` uses.
 
 If Step 6 changed files, commit them on top, for example
 `Reformat and regenerate code with buf v1.76.0`.

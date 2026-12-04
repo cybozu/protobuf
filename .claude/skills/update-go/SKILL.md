@@ -126,14 +126,15 @@ Run the checks with the target toolchain:
 ```bash
 export GOTOOLCHAIN=go1.26.11   # the target toolchain
 go version
+git add -A                     # check-generate compares the tree with the index
 make lint
 make check-generate
 make test
 ```
 
-`make check-generate` compares against the last commit, so commit first (Step 7) or
-read its diff with care. If a new `go vet` check fails in `make test`, fix the code in
-this pull request.
+`make check-generate` fails on any change that is not staged, so stage everything
+first, and read `git status` afterwards: nothing unexpected may be staged. If a new
+`go vet` check fails in `make test`, fix the code in this pull request.
 
 If the go line moved to a new minor release, also check that the dependencies still
 resolve: `go list -m all` must succeed without changing go.mod.

@@ -14,7 +14,14 @@ description: >
 
 Update every action used in `.github/workflows/` (and `.github/actions/*/`, if that
 exists). Review the diffs, keep third-party actions pinned to commit SHAs, and never
-use a release published less than 72 hours ago.
+choose a release published less than 72 hours ago.
+
+**Limitation:** GitHub official actions (`actions/*`, `github/*`) are referenced by
+major tags such as `@v6`. GitHub moves that tag to each new minor or patch release,
+and workflows use it at once, without the embargo or a review. This skill applies the
+embargo and the review only when it moves an official action to a new major tag. That
+is the accepted trade-off for official actions; every third-party action is pinned to
+a SHA.
 
 ## Step 1: Branch setup
 
@@ -203,6 +210,8 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 EOF
 )"
 ```
+
+Use the `Co-Authored-By` trailer that `git log` uses.
 
 ## Step 10: Create the pull request
 
