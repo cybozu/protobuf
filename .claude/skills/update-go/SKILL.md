@@ -114,7 +114,7 @@ Do this before Step 5, which downloads and runs the target toolchain.
   want=${line%% *}; file=${line#* }
   dir=$(mktemp -d)
   curl -fsSL "https://go.dev/dl/$file" -o "$dir/$file"
-  got=$( (sha256sum "$dir/$file" 2>/dev/null || openssl dgst -sha256 -r "$dir/$file") | cut -d' ' -f1)
+  got=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$dir/$file")
   [ -n "$want" ] && [ "$got" = "$want" ] && echo "OK: $file" || echo "MISMATCH: $file" >&2
   rm -rf "$dir"
   ```
