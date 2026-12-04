@@ -109,6 +109,10 @@ func TestUpdateModule(t *testing.T) {
 	routes := map[string]string{
 		"/api/repos/stretchr/testify/releases/tags/v1.12.1": mustJSON(t, release("v1.12.1", old)),
 		"/api/repos/fresh/dep/releases/tags/v1.0.0":         mustJSON(t, release("v1.0.0", fresh)),
+		"/proxy/example.com/rc/@v/v1.0.0-rc.1.info":         mustJSON(t, map[string]any{"Version": "v1.0.0-rc.1", "Time": old}),
+		"/godev/doc/devel/release": releaseHistory(map[string]string{
+			"1.26.0": "2026-02-10", "1.26.11": "2026-11-10", "1.26.12": "2026-12-02", "1.27.0": "2026-08-19",
+		}),
 	}
 	cases := []struct {
 		name   string
@@ -121,6 +125,9 @@ func TestUpdateModule(t *testing.T) {
 		{"go get fails", newMod, newSum, errors.New("exit 1"), "go get failed"},
 		{"needs newer Go", strings.Replace(newMod, "go 1.26\n", "go 1.27.0\n", 1), newSum, nil, "needs go 1.27.0"},
 		{"go patch is fine", strings.Replace(newMod, "go 1.26\n", "go 1.26.0\n", 1), newSum, nil, ""},
+		{"go patch under embargo", strings.Replace(newMod, "go 1.26\n", "go 1.26.12\n", 1), newSum, nil, "needs go 1.26.12"},
+		{"prerelease transitive", newMod, newSum + "example.com/rc v1.0.0-rc.1 h1:x=\n", nil, "prerelease"},
+		{"fresh requirement without go.sum", newMod + "require github.com/fresh/dep v1.0.0 // indirect\n", newSum, nil, "dependency github.com/fresh/dep"},
 		{"fresh transitive", newMod, newSum + "github.com/fresh/dep v1.0.0 h1:x=\n", nil, "dependency github.com/fresh/dep"},
 		{"unknown transitive", newMod, newSum + "example.com/gone v1.0.0 h1:x=\n", nil, "no publication time"},
 	}

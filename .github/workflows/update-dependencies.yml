@@ -83,7 +83,8 @@ jobs:
           {
             echo '## No dependency updates'
             echo
-            jq -r '.held[] | "- `\(.name)@\(.version)`: \(.reason)"' .depupdate/staged.json
+            # held is null when nothing is held.
+            jq -r 'if (.held // []) == [] then "Every dependency is up to date." else .held[] | "- `\(.name)@\(.version)`: \(.reason)" end' .depupdate/staged.json
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Test the candidate
         if: steps.finish.outputs.changed == 'true'

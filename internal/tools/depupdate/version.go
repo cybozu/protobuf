@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -35,6 +36,21 @@ func parseVersion(s string) (version, bool) {
 		return version{}, false
 	}
 	return v, true
+}
+
+// pseudoVersionRE matches Go pseudo-versions, which name untagged commits;
+// it is the pattern of golang.org/x/mod/module.IsPseudoVersion.
+var pseudoVersionRE = regexp.MustCompile(`^v[0-9]+\.(0\.0-|\d+\.\d+-([^+]*\.)?0\.)\d{14}-[A-Za-z0-9]+(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
+
+// modulePrerelease reports whether a module version is a prerelease such as
+// v1.2.3-rc.1. A pseudo-version is not: it names a commit, and its time is
+// that of the commit.
+func modulePrerelease(v string) bool {
+	if pseudoVersionRE.MatchString(v) {
+		return false
+	}
+	core, _, _ := strings.Cut(v, "+")
+	return strings.Contains(core, "-")
 }
 
 func (v version) compare(o version) int {

@@ -343,6 +343,13 @@ func escapeModulePath(s string) string {
 // draft and prerelease flags. Without one, the git tag dates it, and
 // modules without a known repository use the Go proxy's commit time.
 func (c *client) moduleEvidence(path, version string) (evidence, error) {
+	e, err := c.moduleTime(path, version)
+	// Without a GitHub release, the version itself says it is a prerelease.
+	e.Prerelease = e.Prerelease || modulePrerelease(version)
+	return e, err
+}
+
+func (c *client) moduleTime(path, version string) (evidence, error) {
 	repo, tag, ok := moduleRepo(path, version)
 	if ok {
 		r, err := c.releaseByTag(repo, tag)

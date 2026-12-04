@@ -137,3 +137,56 @@ func TestVerifyAquaChecksumDownload(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestVerifyGo(t *testing.T) {
+	old, fresh := ago(1000*time.Hour), ago(10*time.Hour)
+	c, _ := newFakeClient(t, map[string]string{
+		"/godev/doc/devel/release": releaseHistory(map[string]string{
+			"1.25.9": "2026-07-01", "1.26.0": "2026-02-10", "1.26.10": "2026-10-07", "1.26.11": "2026-11-10",
+			"1.26.12": "2026-12-02", "1.27.0": "2026-08-19", "1.27.4": "2026-11-10",
+		}),
+		"/api/repos/stretchr/testify/releases/tags/v1.12.1":                    mustJSON(t, release("v1.12.1", old)),
+		"/api/repos/fresh/dep/releases/tags/v1.0.0":                            mustJSON(t, release("v1.0.0", fresh)),
+		"/proxy/example.com/rc/@v/v1.0.0-rc.1.info":                            mustJSON(t, map[string]any{"Version": "v1.0.0-rc.1", "Time": old}),
+		"/proxy/example.com/pseudo/@v/v0.0.0-20260101000000-abcdefabcdef.info": mustJSON(t, map[string]any{"Time": old}),
+	})
+	before := map[string]string{goModFile: testGoMod, goSumFile: testGoSum}
+	check := func(mod, sum string) error {
+		return verifyGo(c, before, map[string]string{goModFile: mod, goSumFile: sum})
+	}
+	goLine := func(line string) string { return strings.Replace(testGoMod, "go 1.26\n", line+"\n", 1) }
+	toolchain := func(line string) string { return strings.Replace(testGoMod, "toolchain go1.26.11\n", line, 1) }
+	bump := strings.Replace(testGoMod, "testify v1.11.1", "testify v1.12.1", 1)
+	bumpSum := testGoSum + "github.com/stretchr/testify v1.12.1 h1:x=\n"
+
+	allowed := map[string][2]string{
+		"unchanged":      {testGoMod, testGoSum},
+		"go line patch":  {goLine("go 1.26.0"), testGoSum},
+		"module":         {bump, bumpSum},
+		"pseudo-version": {bump + "require example.com/pseudo v0.0.0-20260101000000-abcdefabcdef // indirect\n", bumpSum},
+	}
+	for name, files := range allowed {
+		if err := check(files[0], files[1]); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	rejected := map[string][2]string{
+		"go line under embargo":   {goLine("go 1.26.12"), testGoSum},
+		"go line not released":    {goLine("go 1.26.99"), testGoSum},
+		"go line above policy":    {goLine("go 1.27.0"), testGoSum},
+		"go line down":            {goLine("go 1.25.9"), testGoSum},
+		"toolchain removed":       {toolchain(""), testGoSum},
+		"toolchain down":          {toolchain("toolchain go1.26.10\n"), testGoSum},
+		"toolchain other minor":   {toolchain("toolchain go1.27.4\n"), testGoSum},
+		"toolchain under embargo": {toolchain("toolchain go1.26.12\n"), testGoSum},
+		"fresh requirement":       {strings.Replace(testGoMod, "golang.org/x/text v0.36.0", "golang.org/x/text v0.36.0\n\tgithub.com/fresh/dep v1.0.0", 1), testGoSum},
+		"prerelease in go.sum":    {bump, bumpSum + "example.com/rc v1.0.0-rc.1 h1:x=\n"},
+	}
+	for name, files := range rejected {
+		if err := check(files[0], files[1]); err == nil {
+			t.Errorf("%s: not rejected", name)
+		} else {
+			t.Logf("%s: %v", name, err)
+		}
+	}
+}

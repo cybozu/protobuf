@@ -29,21 +29,26 @@ GitHub Actions are updated manually; see [below](#github-actions).
   When the policy raises the minor release, it writes the `.0` form, as
   `go mod tidy` does when a dependency requires `1.(N-1).0`. Within the minor
   release, the go line changes only when the go command raises it for a
-  dependency. The `toolchain` line is the latest patch release of that minor
-  release, used by CI and releases through `setup-go`. Neither is ever lowered.
+  dependency, and only to a Go release outside the embargo. The `toolchain`
+  line is the latest patch release of that minor release, used by CI and
+  releases through `setup-go`. Neither is ever lowered or removed, and the
+  toolchain is never below the go line.
 - **Go modules.** Only direct requirements are upgraded, one by one, with
   `go get module@version` and `go mod tidy`; never `go get -u`. An update is held
   back, and `go.mod` and `go.sum` are restored, when:
   - it needs a Go version above the go line's minor release,
   - it brings a new version of any module, direct or indirect, that is under
-    embargo or has no publication time, or
+    embargo, is a prerelease, or has no publication time, or
   - `go get` or `go mod tidy` fails.
 - **Module publication times.** A GitHub release of the exact tag wins, with its
   draft and prerelease flags. Without one, the tagger date of an annotated tag,
   or the committer date of the commit of a lightweight tag. Modules without a
-  known GitHub repository use the Go proxy's time. **Accepted risk:** git dates
-  can be backdated, and a new tag can point to an old commit. The pull request
-  lists every version dated this way.
+  known GitHub repository use the Go proxy's time. Without a GitHub release, a
+  version with a prerelease suffix (`v1.2.3-rc.1`) is a prerelease. A
+  pseudo-version (`v0.0.0-20260101000000-abcdef123456`) names a commit, not a
+  prerelease, and is dated by the Go proxy's time, which is the commit time.
+  **Accepted risk:** git dates can be backdated, and a new tag can point to an
+  old commit. The pull request lists every version dated this way.
 - **aqua.** aqua, its registry and its packages stay within their major
   version; new major versions are held for a person. New entries of
   `aqua-checksums.json` must match the SHA-256 digests GitHub publishes for the

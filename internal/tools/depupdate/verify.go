@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 func (r repository) git(args ...string) (string, error) {
@@ -155,6 +156,17 @@ func verify(r repository, c *client, base string) error {
 	return nil
 }
 
+// eligibleGo fails unless v is a release in the Go release history that is
+// out of the embargo.
+func eligibleGo(releases []goRelease, v goVersion, now time.Time, goDev string) error {
+	for _, rel := range releases {
+		if rel.version == v {
+			return rel.evidence(goDev).check(now)
+		}
+	}
+	return fmt.Errorf("go%s is not in the Go release history", v)
+}
+
 func verifyGo(c *client, before, after map[string]string) error {
 	oldMod, err := parseGoMod(before[goModFile])
 	if err != nil {
@@ -164,15 +176,18 @@ func verifyGo(c *client, before, after map[string]string) error {
 	if err != nil {
 		return err
 	}
+	oldGo, _ := parseGoVersion(oldMod.Go)
+	newGo, ok := parseGoVersion(newMod.Go)
+	if !ok {
+		return fmt.Errorf("unsupported go line %s", newMod.Go)
+	}
 	if oldMod.Go != newMod.Go || oldMod.Toolchain != newMod.Toolchain {
+		if newGo.compare(oldGo) < 0 {
+			return fmt.Errorf("the go line cannot go down from %s to %s", oldMod.Go, newMod.Go)
+		}
 		releases, err := c.goReleases()
 		if err != nil {
 			return err
-		}
-		oldGo, _ := parseGoVersion(oldMod.Go)
-		newGo, ok := parseGoVersion(newMod.Go)
-		if !ok || newGo.compare(oldGo) < 0 {
-			return fmt.Errorf("the go line cannot go down from %s to %s", oldMod.Go, newMod.Go)
 		}
 		p, err := selectGo(releases, oldGo, c.now)
 		if err != nil {
@@ -181,24 +196,32 @@ func verifyGo(c *client, before, after map[string]string) error {
 		if newGo.minor > p.GoLine.minor {
 			return fmt.Errorf("the go line %s is above the policy, 1.%d", newMod.Go, p.GoLine.minor)
 		}
-		if newMod.Toolchain != oldMod.Toolchain && newMod.Toolchain != "" {
+		if oldMod.Go != newMod.Go && newGo.patch >= 0 {
+			if err := eligibleGo(releases, newGo, c.now, c.goDev); err != nil {
+				return fmt.Errorf("go line: %w", err)
+			}
+		}
+		if oldMod.Toolchain != newMod.Toolchain {
+			if newMod.Toolchain == "" {
+				return errors.New("the toolchain line cannot be removed")
+			}
 			tc, ok := parseGoVersion(newMod.Toolchain)
 			if !ok || tc.patch < 0 {
 				return fmt.Errorf("unsupported toolchain %s", newMod.Toolchain)
 			}
-			found := false
-			for _, rel := range releases {
-				if rel.version == tc {
-					if err := rel.evidence(c.goDev).check(c.now); err != nil {
-						return fmt.Errorf("toolchain: %w", err)
-					}
-					found = true
-				}
+			if old, ok := parseGoVersion(oldMod.Toolchain); ok && tc.compare(old) < 0 {
+				return fmt.Errorf("the toolchain cannot go down from %s to %s", oldMod.Toolchain, newMod.Toolchain)
 			}
-			if !found {
-				return fmt.Errorf("toolchain %s is not in the Go release history", newMod.Toolchain)
+			if tc.minor != newGo.minor {
+				return fmt.Errorf("the toolchain %s is not a release of the go line's Go 1.%d", newMod.Toolchain, newGo.minor)
+			}
+			if err := eligibleGo(releases, tc, c.now, c.goDev); err != nil {
+				return fmt.Errorf("toolchain: %w", err)
 			}
 		}
+	}
+	if tc, ok := parseGoVersion(newMod.Toolchain); ok && tc.compare(newGo) < 0 {
+		return fmt.Errorf("the toolchain %s is below the go line %s", newMod.Toolchain, newMod.Go)
 	}
 
 	oldSums, err := parseGoSum(before[goSumFile])
@@ -212,17 +235,39 @@ func verifyGo(c *client, before, after map[string]string) error {
 	if err := unchangedChecksums(oldSums, newSums, "Go"); err != nil {
 		return err
 	}
-	for _, key := range sortedNewKeys(oldSums, newSums) {
-		path, ver := goSumModule(key)
-		e, err := c.moduleEvidence(path, ver)
+	for _, m := range newModuleVersions(oldMod, newMod, oldSums, newSums) {
+		e, err := c.moduleEvidence(m.Path, m.Version)
 		if err != nil {
-			return fmt.Errorf("%s@%s: %w", path, ver, err)
+			return fmt.Errorf("%s@%s: %w", m.Path, m.Version, err)
 		}
 		if err := e.check(c.now); err != nil {
-			return fmt.Errorf("%s: %w", path, err)
+			return fmt.Errorf("%s: %w", m.Path, err)
 		}
 	}
 	return nil
+}
+
+// newModuleVersions lists the module versions a change brings: new or
+// changed requirements, which need no new go.sum entry, and new go.sum
+// entries.
+func newModuleVersions(oldMod, newMod goMod, oldSums, newSums map[string]string) []requirement {
+	var list []requirement
+	seen := map[string]bool{}
+	add := func(path, ver string) {
+		if !seen[path+"@"+ver] {
+			seen[path+"@"+ver] = true
+			list = append(list, requirement{Path: path, Version: ver})
+		}
+	}
+	for _, req := range newMod.Requires {
+		if old, ok := oldMod.find(req.Path); !ok || old.Version != req.Version {
+			add(req.Path, req.Version)
+		}
+	}
+	for _, key := range sortedNewKeys(oldSums, newSums) {
+		add(goSumModule(key))
+	}
+	return list
 }
 
 // aquaPins maps each GitHub repository aqua uses to its pinned version.

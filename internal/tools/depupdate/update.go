@@ -362,6 +362,15 @@ func updateModule(r repository, c *client, run runner, u update) (*heldUpdate, e
 	if !ok || ag.minor != bg.minor {
 		return hold(fmt.Sprintf("it needs go %s, above the go line %s", after.Go, before.Go))
 	}
+	if after.Go != before.Go && ag.patch >= 0 {
+		releases, err := c.goReleases()
+		if err != nil {
+			return nil, err
+		}
+		if err := eligibleGo(releases, ag, c.now, c.goDev); err != nil {
+			return hold(fmt.Sprintf("it needs go %s: %v", after.Go, err))
+		}
+	}
 	if after.Toolchain != before.Toolchain {
 		return hold(fmt.Sprintf("it changed the toolchain line to %s", after.Toolchain))
 	}
@@ -380,17 +389,16 @@ func updateModule(r repository, c *client, run runner, u update) (*heldUpdate, e
 	if err := unchangedChecksums(oldSums, newSums, "Go"); err != nil {
 		return nil, err
 	}
-	for _, key := range sortedNewKeys(oldSums, newSums) {
-		path, ver := goSumModule(key)
-		e, err := c.moduleEvidence(path, ver)
+	for _, m := range newModuleVersions(before, after, oldSums, newSums) {
+		e, err := c.moduleEvidence(m.Path, m.Version)
 		if errors.Is(err, errNotFound) {
-			return hold(fmt.Sprintf("no publication time for %s@%s", path, ver))
+			return hold(fmt.Sprintf("no publication time for %s@%s", m.Path, m.Version))
 		}
 		if err != nil {
 			return nil, err
 		}
 		if err := e.check(c.now); err != nil {
-			return hold(fmt.Sprintf("dependency %s: %v", path, err))
+			return hold(fmt.Sprintf("dependency %s: %v", m.Path, err))
 		}
 	}
 	return nil, nil

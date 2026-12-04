@@ -72,3 +72,21 @@ func TestEvidenceCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestModulePrerelease(t *testing.T) {
+	cases := map[string]bool{
+		"v1.2.3":                                    false,
+		"v2.0.0+incompatible":                       false,
+		"v1.2.3-rc.1":                               true,
+		"v1.2.3-beta+incompatible":                  true,
+		"v0.0.0-20260101000000-abcdefabcdef":        false,
+		"v1.2.4-0.20260101000000-abcdefabcdef":      false,
+		"v1.2.3-rc.1.0.20260101000000-abcdefabcdef": false,
+		"v0.0.0-2026-abc":                           true,
+	}
+	for v, want := range cases {
+		if got := modulePrerelease(v); got != want {
+			t.Errorf("%s: got %v", v, got)
+		}
+	}
+}
