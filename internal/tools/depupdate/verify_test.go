@@ -47,6 +47,7 @@ func TestCheckScope(t *testing.T) {
 		{aquaFile: strings.Replace(testAqua, "v1.75.0", "v1.76.0", 1), aquaChecksumsFile: `{"checksums":[{"id":"x"}]}`},
 		{setupAquaFile: strings.Replace(testSetupAqua, "v2.66.1", "v2.67.0", 1), aquaChecksumsFile: `{"checksums":[{"id":"x"}]}`},
 		{"x.pb.go": strings.Replace(before["x.pb.go"], "v1.36.11", "v1.36.12", 1)},
+		{"x.proto": "syntax =  \"proto3\" ;\n\n"},
 	}
 	for _, changes := range allowed {
 		if err := ok(changes); err != nil {
@@ -55,6 +56,7 @@ func TestCheckScope(t *testing.T) {
 	}
 	rejected := map[string]map[string]string{
 		"proto":           {"x.proto": "syntax = \"proto2\";\n"},
+		"proto comment":   {"x.proto": "// evil\nsyntax = \"proto3\";\n"},
 		"readme":          {"README.md": "changed\n"},
 		"code":            {"internal/tool.go": "package evil\n"},
 		"go.sum alone":    {goSumFile: testGoSum + "x v1.0.0 h1:c=\n"},

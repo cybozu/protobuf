@@ -25,6 +25,7 @@ type reportData struct {
 	AquaAdded            int
 	AquaRemoved          int
 	Generated            int
+	Formatted            []string
 	RunURL               string
 }
 
@@ -47,6 +48,9 @@ func report(r repository, c *client, base string, held []heldUpdate, runURL stri
 	for _, f := range files {
 		if strings.HasSuffix(f, ".pb.go") {
 			d.Generated++
+		}
+		if strings.HasSuffix(f, ".proto") {
+			d.Formatted = append(d.Formatted, f)
 		}
 	}
 
@@ -255,9 +259,12 @@ func renderReport(d reportData) string {
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("## Checksums and generated code\n\n")
+	b.WriteString("## Checksums, formatting and generated code\n\n")
 	fmt.Fprintf(&b, "- go.sum: %d added, %d removed; no existing checksum changed\n", d.GoSumAdded, d.GoSumRemoved)
 	fmt.Fprintf(&b, "- aqua-checksums.json: %d added, %d removed; no existing checksum changed, and new ones match the upstream release digests\n", d.AquaAdded, d.AquaRemoved)
+	if len(d.Formatted) > 0 {
+		fmt.Fprintf(&b, "- `.proto` files reformatted by `buf format`, with the same tokens and comment text: `%s`\n", strings.Join(d.Formatted, "`, `"))
+	}
 	fmt.Fprintf(&b, "- generated `*.pb.go` files: %d changed\n", d.Generated)
 	if d.RunURL != "" {
 		fmt.Fprintf(&b, "\nThe [preparation run](%s) has the test results and the held updates.\n", d.RunURL)

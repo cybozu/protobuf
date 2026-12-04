@@ -51,9 +51,14 @@ GitHub Actions are updated manually; see [below](#github-actions).
   change. The go command also checks the Go checksum database.
 - **Scope.** The patch can only modify these files: `go.mod` (the go and
   toolchain lines and requirement versions), `go.sum`, `aqua.yaml` (versions),
-  `aqua-checksums.json`, `AQUA_VERSION` in `scripts/setup-aqua.sh`, and generated
-  `*.pb.go` files. Anything else fails the run, for example a `.proto` file that
-  a new buf formats differently.
+  `aqua-checksums.json`, `AQUA_VERSION` in `scripts/setup-aqua.sh`, generated
+  `*.pb.go` files, and `.proto` files that a new buf formats differently.
+  Anything else fails the run, for example a new file that a new plugin
+  generates.
+- **Formatting.** A `.proto` file may change only in whitespace and in where its
+  comments are placed and indented: `verify` splits both versions into tokens and
+  requires the same tokens, with the same text in every comment. So the schema
+  and its documentation stay the same. The pull request lists these files.
 
 ## How the workflow runs
 
@@ -65,7 +70,8 @@ changing anything, then:
    `scripts/setup-aqua.sh`, without running package managers.
 2. `setup-go` activates the staged toolchain.
 3. `finish` updates the Go modules one by one, refreshes the aqua checksums,
-   runs `make all` to regenerate code, and runs `go mod tidy`.
+   runs `make all` to format the protos with `buf format` and regenerate code,
+   and runs `go mod tidy`.
 4. `verify` checks the scope, the publication times and the checksums.
 5. `make lint`, `make check-generate` and `make test` run on the candidate, and
    regenerating the aqua checksums must change nothing.

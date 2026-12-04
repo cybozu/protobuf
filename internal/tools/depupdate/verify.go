@@ -113,6 +113,11 @@ func checkScope(files []string, before, after map[string]string) error {
 			if !generated(b) || !generated(a) {
 				return fmt.Errorf("%s is not generated code", f)
 			}
+		case strings.HasSuffix(f, ".proto"):
+			// A new buf may format protos differently; nothing else may change.
+			if err := formatOnly(b, a); err != nil {
+				return fmt.Errorf("%s changed beyond formatting: %w", f, err)
+			}
 		default:
 			return fmt.Errorf("updates cannot change %s", f)
 		}

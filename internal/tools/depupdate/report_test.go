@@ -15,7 +15,7 @@ func TestRenderReport(t *testing.T) {
 		},
 		Transitive: []reportRow{{Name: "go.yaml.in/yaml/v3", To: "v3.0.5", Evidence: evidence{Published: ago(1000 * time.Hour), Source: sourceGoProxy}}},
 		Held:       []heldUpdate{{Name: "bufbuild/buf", Version: "v1.76.0", Reason: "too new"}},
-		GoSumAdded: 2, Generated: 4, RunURL: "https://example.com/run",
+		GoSumAdded: 2, Generated: 4, Formatted: []string{"a.proto", "b.proto"}, RunURL: "https://example.com/run",
 	}
 	got := renderReport(d)
 	for _, want := range []string{
@@ -27,6 +27,7 @@ func TestRenderReport(t *testing.T) {
 		"- `bufbuild/buf@v1.76.0`: too new",
 		"go.sum: 2 added, 0 removed",
 		"generated `*.pb.go` files: 4 changed",
+		"`buf format`, with the same tokens and comment text: `a.proto`, `b.proto`",
 		"[preparation run](https://example.com/run)",
 	} {
 		if !strings.Contains(got, want) {
