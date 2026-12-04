@@ -1,6 +1,8 @@
 module github.com/cybozu/protobuf
 
-go 1.25.5
+go 1.26.0
+
+toolchain go1.26.11
 
 require (
 	github.com/stretchr/testify v1.11.1
