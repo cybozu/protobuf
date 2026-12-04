@@ -20,7 +20,7 @@
 # needs neither Go nor the network.
 #
 # Checkouts of a user share AQUA_ROOT_DIR, and two concurrent `aqua i` runs can
-# fail with ETXTBSY, so installs hold a lock.
+# fail with ETXTBSY, so installs hold a lock where flock(1) is available.
 set -euo pipefail
 
 AQUA_VERSION=v2.66.1
@@ -53,13 +53,12 @@ if installed; then
 fi
 
 # The kernel releases the lock when the holder exits, even when it is killed.
-# flock(1) takes it on Linux; perl takes it on macOS, which has no flock(1).
+# macOS has no flock(1), so installs there go without the lock; ETXTBSY is
+# a Linux failure.
 mkdir -p "$AQUA_ROOT_DIR"
-exec 9>"$AQUA_ROOT_DIR/.setup-lock"
 if command -v flock >/dev/null; then
+    exec 9>"$AQUA_ROOT_DIR/.setup-lock"
     flock 9
-else
-    perl -MFcntl=:flock -e 'open(my $fd, ">&=", 9) or die "$!"; flock($fd, LOCK_EX) or die "$!"'
 fi
 
 # Another run may have finished the install while this one waited.
