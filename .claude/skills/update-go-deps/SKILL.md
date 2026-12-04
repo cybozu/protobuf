@@ -1,0 +1,233 @@
+---
+name: update-go-deps
+description: >
+  Update direct Go module dependencies in go.mod with a 72-hour release embargo and
+  a security review, regenerate the *.pb.go files when google.golang.org/protobuf
+  changes, and open a pull request. Use this skill whenever the user asks to update,
+  upgrade, or bump Go dependencies or Go modules, check for outdated Go modules, or
+  review Go dependency security. Triggers on phrases like "update go.mod",
+  "bump deps", "update Go modules", "check for vulnerable dependencies".
+---
+
+# Update Go Dependencies
+
+Update the direct requirements of `go.mod`, with release-date filtering and a
+security review. The `go` and `toolchain` lines belong to the `update-go` skill: this
+skill keeps them, except as described in Phase 3.
+
+## Arguments
+
+The user may name modules to update. By default, update every direct requirement.
+
+The embargo is 72 hours and hard: never use a version published less than 72 hours
+ago, even if the user asks.
+
+## Phase 1: Branch setup
+
+```bash
+git fetch origin main
+BRANCH="go-dep-update-$(date +%Y-%m-%d)"
+branch_exists() {
+  git rev-parse --verify "$1" >/dev/null 2>&1 || \
+  git ls-remote --exit-code --heads origin "$1" >/dev/null 2>&1
+}
+if branch_exists "$BRANCH"; then
+  N=2
+  while branch_exists "${BRANCH}-${N}"; do N=$((N+1)); done
+  BRANCH="${BRANCH}-${N}"
+fi
+git checkout -b "$BRANCH" origin/main
+```
+
+## Phase 2: Discovery
+
+```bash
+go list -m -u -json all | jq -c 'select(.Indirect != true and .Main != true and .Update != null) | {Path, Version, Update: .Update.Version}'
+```
+
+`go list -m -u` stays within each module's major version. A new major version has a
+different module path (`/v2`) and needs code changes: mention it to the user, but do
+not update it here. Skip modules with a `replace` directive unless the user asks.
+
+## Phase 3: Date and Go version filtering
+
+The **cutoff** is 72 hours before now, in UTC.
+
+1. List candidate versions newer than the current one, newest first:
+   ```bash
+   go list -m -json -versions "<module>" | jq -r '.Versions[-20:][]'
+   ```
+   Skip pre-release versions (any version with `-`, such as `-rc.1`) and
+   `+incompatible` versions.
+
+2. Find each candidate's publication time:
+   - If the module has a GitHub repository, use the release of the tag:
+     ```bash
+     gh api "repos/OWNER/REPO/releases/tags/<tag>" --jq '{published_at, draft, prerelease}'
+     ```
+     Never use a draft or a prerelease. For a module in a subdirectory of its
+     repository, the tag is `<dir>/<version>`.
+   - Without a GitHub release, `go list -m -json "<module>@<version>" | jq -r .Time`
+     gives the **commit time**, not the release time: a tag can come days after its
+     commit. Confirm it with the Go module index (step 3).
+
+3. Confirm with the Go module index. `index.golang.org` records when the proxy first
+   saw each version, so a version it first saw after the cutoff is too new even if its
+   commit is older:
+   ```bash
+   since=<cutoff, RFC 3339 in UTC, e.g. 2026-12-01T05:00:00Z>
+   while :; do
+     page=$(curl -sf "https://index.golang.org/index?since=$since&limit=2000") || { echo "index fetch failed at $since" >&2; break; }
+     printf '%s\n' "$page" | jq -r '"\(.Path)@\(.Version) \(.Timestamp)"'
+     [ "$(printf '%s\n' "$page" | grep -c .)" -lt 2000 ] && break
+     since=$(printf '%s\n' "$page" | tail -1 | jq -r .Timestamp)
+   done > "$(git rev-parse --git-dir)/go-index-since-cutoff.txt"
+   ```
+   72 hours are about 200 pages, so this takes some minutes: run it in the background.
+   If it prints `index fetch failed`, the file is incomplete: run it again. A target
+   found in the file (`grep -F "<module>@<version> "`) is too new: pick an older one.
+
+4. Check the Go version each target needs:
+   ```bash
+   gomod=$(go mod download -json "<module>@<version>" | jq -r .GoMod)
+   grep -E '^(go|toolchain) ' "$gomod"
+   ```
+   - A `go` line in a **newer minor release** than ours is not allowed: skip that
+     version and pick an older one. The go line follows the `update-go` rule only.
+   - A newer **patch** release of our minor release (we have `go 1.26.0`, it needs
+     `go 1.26.3`) is allowed only when that Go release was published at least 72 hours
+     ago (see the `update-go` skill for the dates). `go get` will then raise our go
+     line; note it in the plan.
+   - It must not need a Go newer than our `toolchain` line: then update Go first with
+     the `update-go` skill.
+
+5. Categorize each dependency:
+   - **Eligible**: a target outside the embargo. If the latest was too new but an
+     older version qualifies, use the older one and note the newer version.
+   - **Skipped**: no acceptable version, with the reason (too new, needs a newer Go).
+
+## Phase 4: Security analysis
+
+Run these in parallel:
+
+1. **govulncheck** on the current code:
+   ```bash
+   go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+   ```
+2. **Web searches** for CVEs and GHSAs of each eligible update:
+   `"<module>" CVE OR GHSA OR vulnerability <current_version> <target_version>`
+3. **Release notes** of each update, from its GitHub releases or changelog. Read them
+   in full for `google.golang.org/protobuf`: a new protoc-gen-go changes the
+   generated `*.pb.go` files that users of this module compile.
+4. Classify each update as **Security-critical** (fixes a known vulnerability, or
+   govulncheck flagged the current version) or **Routine**, and note breaking changes.
+
+## Phase 5: Report and plan
+
+Present a report:
+
+- **Security findings**: vulnerabilities fixed by the updates, and those that remain.
+- **Security-critical updates**: Module, Current, Target, Released, Security note
+- **Routine updates**: Module, Current, Target, Released, Note
+- **Skipped**: Module, Latest, Released, Reason
+
+Wait for the user's approval. Then write the approved plan to
+`$(git rev-parse --git-dir)/go-dep-update-plan.md`, with the Security-critical and
+Routine tables exactly as approved. Phases 8 and 9 read this file, not the
+conversation, which can be compacted during a long Phase 7.
+
+## Phase 6: Execute the updates
+
+> **Hard rule: exact versions from the plan only.** Every `go get` uses the exact
+> `<module>@<version>` strings in the plan file. Never use another version query:
+> not `@latest`, `@master`, a commit SHA, or a different tag found mid-flight. They
+> all bypass the embargo and the user's approval.
+
+```bash
+go get <module1>@<version1> <module2>@<version2> ...
+go mod tidy
+grep -E '^(go|toolchain) ' go.mod
+```
+
+Do not pipe `go get` into `tail` or `grep`: the pipe hides its exit code. Check that
+`go.mod` has the planned versions, and that the `toolchain` line did not change and
+the go line changed only as the plan says.
+
+If `go get` fails on a version conflict, update the conflicting modules together in
+one `go get`, still with planned versions only.
+
+## Phase 7: Regenerate and verify
+
+> The Phase 6 rule still applies. If a build error tempts you to try another version
+> of anything, stop and ask the user, and update the plan file if they approve.
+
+1. **Regenerate.** protoc-gen-go follows `google.golang.org/protobuf` in go.mod
+   (`Makefile` installs it per version), so after an update of that module run:
+   ```bash
+   make all
+   ```
+   Commit the regenerated `*.pb.go` files in a separate commit (Phase 9). They must
+   be exactly the output of `make all`, with no hand edits.
+2. **Check:**
+   ```bash
+   make lint
+   make check-generate   # needs a clean tree: commit first
+   make test
+   ```
+   If a test fails because of an API change, fix the code in this pull request.
+3. **govulncheck** again, to confirm the vulnerabilities are resolved. Report what
+   remains.
+
+## Phase 8: Review
+
+### 8a. Pseudo-versions
+
+Go pseudo-versions (`vX.0.0-YYYYMMDDHHMMSS-<hash>` and two related forms) all end in
+14 digits, a dash, and 12 hex digits. Any pseudo-version new on this branch must be
+deliberate:
+
+```bash
+diff <(git show origin/main:go.mod | grep -E '[0-9]{14}-[0-9a-f]{12}([^0-9a-f]|$)' | sort) \
+     <(grep -E '[0-9]{14}-[0-9a-f]{12}([^0-9a-f]|$)' go.mod | sort) | grep '^>'
+```
+
+Any output stops the work, unless the module has no tagged release and the plan
+lists the pseudo-version. Otherwise roll it back to a planned tagged version.
+
+### 8b. Diff against the plan
+
+```bash
+git diff origin/main -- go.mod | grep -E '^[-+]([[:space:]]+|require )[a-zA-Z0-9./_-]+ v' | sort
+```
+
+Pair each `-` line with its `+` line by module path, and reconcile both directions:
+
+- a `+` not in the plan is a slip-in,
+- a `-` without a `+` is a direct dependency that silently disappeared,
+- a `+` whose version differs from the plan is a slip-in.
+
+An indirect change is fine when it follows from a planned update (minimum version
+selection). Justify each other anomaly in the pull request, or roll it back.
+
+### 8c. Visual review
+
+Read the whole `git diff origin/main`. Look for unintended changes, leftover debug
+code, and files that do not belong in the commit.
+
+## Phase 9: Commit and pull request
+
+1. Build the update table from the actual diff of the **direct** requirements (8b
+   without `// indirect` lines), not from the plan. It must match the plan exactly;
+   if not, go back to Phase 8.
+2. Commit go.mod and go.sum, with the table (Module, From, To) and the security
+   summary in the message. Commit the regenerated code separately, for example
+   `Regenerate code with protoc-gen-go v1.36.12`. Match the style of
+   `git log --oneline -5`.
+3. **Ask the user before pushing and creating the pull request.** Then:
+   ```bash
+   git push -u origin HEAD
+   gh pr create --base main --title "Update Go dependencies (YYYY-MM-DD)" --body "..."
+   ```
+   The body has the update table, the security findings, the skipped modules with
+   reasons, any change of the go line, and the checks that ran. End it with
+   `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.

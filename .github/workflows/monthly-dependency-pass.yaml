@@ -1,0 +1,49 @@
+name: Monthly dependency pass
+
+# Opens an issue with the checklist in .github/DEPENDENCY_PASS.md on the first day
+# of every month. The updates themselves are made with Claude Code skills; see that
+# file.
+
+on:
+  schedule:
+    # 09:17 JST on the first day of every month. Off the hour, because scheduled
+    # runs queue behind everything else that fires at 00:00 UTC.
+    - cron: "17 0 1 * *"
+  workflow_dispatch:
+
+# The issue step checks, then creates: overlapping runs must not interleave.
+concurrency:
+  group: monthly-dependency-pass
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  open-issue:
+    name: Open the tracking issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # read the issue body
+      issues: write # create the issue
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Open the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="[$(TZ=Asia/Tokyo date +%Y-%m)] Monthly dependency pass"
+          existing=$(gh issue list --state all --limit 200 --search "\"$title\" in:title" --json title,url \
+            | jq -r --arg title "$title" '.[] | select(.title == $title) | .url' | head -1)
+          if [ -n "$existing" ]; then
+            echo "::notice::$title already exists at $existing"
+            echo "### $title already exists: $existing" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          url=$(gh issue create --title "$title" --label dependencies --body-file .github/DEPENDENCY_PASS.md)
+          echo "::notice::opened $url"
+          echo "### Opened $url" >> "$GITHUB_STEP_SUMMARY"

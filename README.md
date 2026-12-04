@@ -91,6 +91,24 @@ To change a tool version, edit `aqua.yaml`, then run
 `./scripts/setup-aqua.sh --update-checksum` and commit both files.
 CI fails when `aqua-checksums.json` is out of date.
 
+### Dependency updates
+
+Dependencies are updated with [Claude Code](https://claude.com/claude-code) skills in
+`.claude/skills/`, each of which opens a pull request for review:
+
+| Skill | Updates |
+|---|---|
+| `update-go` | the `go` and `toolchain` lines of `go.mod` |
+| `update-go-deps` | Go modules, and the generated code when `google.golang.org/protobuf` changes |
+| `update-aqua-deps` | the tools in `aqua.yaml`, the aqua registry and aqua itself |
+| `update-actions-deps` | GitHub Actions |
+
+They use only releases published at least 72 hours ago, and review the upstream
+changes first. The `go` line follows the minor release before the latest Go, as
+`go 1.N.0`; the `toolchain` line is the latest patch release of that minor release.
+On the first day of every month, a workflow opens an issue with the checklist in
+[.github/DEPENDENCY_PASS.md](.github/DEPENDENCY_PASS.md).
+
 ## License
 
 All code in this repository is licensed under the Apache License Version 2.0.
