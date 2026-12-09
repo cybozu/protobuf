@@ -153,6 +153,12 @@ message Strings {
   // enforce that the string is a valid telephone number as defined by E.164.
   // An example is "+81-80-0000-0000".
   string s11 = 11 [(cybozu.validate.rules).string = {e164: true}];
+  // enforce both the minimum and the maximum length of the string if the string is NOT empty.
+  string s12 = 12 [(cybozu.validate.rules).string = {
+    min_length: 2
+    max_length: 4
+    ignore_empty: true
+  }];
 }
 
 // In addition to the validation code generated from the protobuf options,

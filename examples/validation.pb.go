@@ -530,7 +530,9 @@ type Strings struct {
 	S10 string `protobuf:"bytes,10,opt,name=s10,proto3" json:"s10,omitempty"`
 	// enforce that the string is a valid telephone number as defined by E.164.
 	// An example is "+81-80-0000-0000".
-	S11           string `protobuf:"bytes,11,opt,name=s11,proto3" json:"s11,omitempty"`
+	S11 string `protobuf:"bytes,11,opt,name=s11,proto3" json:"s11,omitempty"`
+	// enforce both the minimum and the maximum length of the string if the string is NOT empty.
+	S12           string `protobuf:"bytes,12,opt,name=s12,proto3" json:"s12,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -638,6 +640,13 @@ func (x *Strings) GetS10() string {
 func (x *Strings) GetS11() string {
 	if x != nil {
 		return x.S11
+	}
+	return ""
+}
+
+func (x *Strings) GetS12() string {
+	if x != nil {
+		return x.S12
 	}
 	return ""
 }
@@ -1148,7 +1157,7 @@ const file_examples_validation_proto_rawDesc = "" +
 	"\x05float\x18\x01 \x03(\x02B\x0f\x8aW\f\n" +
 	"\x05\r\xcd\xccL@\xc2>\x02\b\x01R\x05float\x12+\n" +
 	"\x06double\x18\x02 \x03(\x01B\x13\x8aW\x10\x12\t\x19\x9a\x99\x99\x99\x99\x99\t@\xc2>\x02\x10\x03R\x06double\x12 \n" +
-	"\x06string\x18\x03 \x03(\tB\b\x8aW\x05\xc2>\x02\b\x02R\x06string\"\xa0\x02\n" +
+	"\x06string\x18\x03 \x03(\tB\b\x8aW\x05\xc2>\x02\b\x02R\x06string\"\xbf\x02\n" +
 	"\aStrings\x12\x0e\n" +
 	"\x02s1\x18\x01 \x01(\tR\x02s1\x12\x17\n" +
 	"\x02s2\x18\x02 \x01(\tB\a\x8aW\x04r\x02\b\x01R\x02s2\x12\x19\n" +
@@ -1162,7 +1171,8 @@ const file_examples_validation_proto_rawDesc = "" +
 	"\x02s9\x18\t \x01(\tB\b\x8aW\x05r\x03\xa0\x06\x01R\x02s9\x12\x1a\n" +
 	"\x03s10\x18\n" +
 	" \x01(\tB\b\x8aW\x05r\x03\xa8\x06\x01R\x03s10\x12\x1a\n" +
-	"\x03s11\x18\v \x01(\tB\b\x8aW\x05r\x03\xb0\x06\x01R\x03s11\"\xe9\x03\n" +
+	"\x03s11\x18\v \x01(\tB\b\x8aW\x05r\x03\xb0\x06\x01R\x03s11\x12\x1d\n" +
+	"\x03s12\x18\f \x01(\tB\v\x8aW\br\x06\x10\x01\x18\x02 \x04R\x03s12\"\xe9\x03\n" +
 	"\x04Maps\x12:\n" +
 	"\x04map1\x18\x01 \x03(\v2\x18.examples.Maps.Map1EntryB\f\x8aW\t\x1a\x02\x18\x03\xca>\x02\b\x01R\x04map1\x126\n" +
 	"\x04map2\x18\x02 \x03(\v2\x18.examples.Maps.Map2EntryB\b\x8aW\x05\x8a\x01\x02\b\x01R\x04map2\x12,\n" +

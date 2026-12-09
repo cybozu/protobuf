@@ -106,6 +106,9 @@ func TestValidation(t *testing.T) {
 		{name: "strings/s11/invalid/1", message: NewStrings().S11("123456789").Value(), expErr: examples.ErrE164_Strings_S11},
 		{name: "strings/s11/invalid/2", message: NewStrings().S11("+1234567890123456789").Value(), expErr: examples.ErrE164_Strings_S11},
 		{name: "strings/s11/invalid/3", message: NewStrings().S11("").Value(), expErr: examples.ErrE164_Strings_S11},
+		{name: "strings/s12/valid", valid: true, message: NewStrings().S12("abc").Value()},
+		{name: "strings/s12/invalid/1", message: NewStrings().S12("a").Value(), expErr: examples.ErrStringLen_Strings_S12},
+		{name: "strings/s12/invalid/2", message: NewStrings().S12("abcde").Value(), expErr: examples.ErrStringLen_Strings_S12},
 		{name: "maps/valid", valid: true, message: &examples.Maps{Map1: map[string]int32{"a": 4}}},
 		{name: "maps/map1/invalid/1", message: &examples.Maps{Map1: map[string]int32{"a": 3}}, expErr: examples.ErrInt32Cmp_Maps_Map1},
 		{name: "maps/map1/invalid/2", message: &examples.Maps{Map1: map[string]int32{}}, expErr: examples.ErrMinItems_Maps_Map1},
@@ -144,6 +147,39 @@ func TestValidation(t *testing.T) {
 				assert.Error(t, err)
 				assert.ErrorIs(t, err, tt.expErr)
 			}
+		})
+	}
+}
+
+// TestErrorMessages checks that an error message tells facts about the
+// rejected value, such as its length, but never the value itself, which
+// may be a secret.
+func TestErrorMessages(t *testing.T) {
+	tests := []struct {
+		name    string
+		message any
+		value   string
+		want    string
+	}{
+		{name: "string/max", message: NewStrings().S12("secret").Value(), value: "secret", want: "invalid value for s12 of examples.Strings: length 6 > 4"},
+		{name: "string/min", message: NewStrings().S12("Q").Value(), value: "Q", want: "invalid value for s12 of examples.Strings: length 1 < 2"},
+		{name: "bytes", message: NewScalars().Bytes("secret-bytes").Value(), value: "secret-bytes", want: "invalid value for bytes of examples.Scalars: length 12 > 10"},
+		{name: "precis", message: NewStrings().S6("secret\n").Value(), value: "secret", want: "invalid value for s6 of examples.Strings: precis: disallowed rune encountered"},
+		{name: "regexp", message: NewStrings().S8("secret").Value(), value: "secret", want: "invalid value for s8 of examples.Strings: does not match the regular expression"},
+		{name: "email/parse", message: NewStrings().S9("secret, other@example.com").Value(), value: "secret", want: "invalid value for s9 of examples.Strings: not an email address"},
+		{name: "email/name", message: NewStrings().S9("Secret <foo@example.com>").Value(), value: "Secret", want: "invalid value for s9 of examples.Strings: the email address has a display name"},
+		{name: "uri/parse", message: NewStrings().S10("http://secret:%zz@example.com/").Value(), value: "secret", want: "invalid value for s10 of examples.Strings: not a URI"},
+		{name: "uri/abs", message: NewStrings().S10("/secret").Value(), value: "secret", want: "invalid value for s10 of examples.Strings: not an absolute URI"},
+		{name: "e164/pattern", message: NewStrings().S11("81-80-1234").Value(), value: "81-80-1234", want: "invalid value for s11 of examples.Strings: not an E.164 number"},
+		{name: "e164/digits", message: NewStrings().S11("+1234567890123456").Value(), value: "+1234567890123456", want: "invalid value for s11 of examples.Strings: more than 15 digits"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validate.CallValidate(tt.message)
+			require.Error(t, err)
+			assert.Equal(t, tt.want, err.Error())
+			assert.NotContains(t, err.Error(), tt.value)
 		})
 	}
 }
@@ -361,3 +397,4 @@ func (s *strs) S8(v string) *strs  { s.v.S8 = v; return s }
 func (s *strs) S9(v string) *strs  { s.v.S9 = v; return s }
 func (s *strs) S10(v string) *strs { s.v.S10 = v; return s }
 func (s *strs) S11(v string) *strs { s.v.S11 = v; return s }
+func (s *strs) S12(v string) *strs { s.v.S12 = v; return s }
