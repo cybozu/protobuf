@@ -80,14 +80,14 @@ func (x *Scalars) Validate() error {
 		v = norm.NFC.String(v)
 		if v != "" {
 			if vlen := utf8.RuneCountInString(v); vlen < 0x3 {
-				el = append(el, fmt.Errorf("%w: %v", ErrStringLen_Scalars_String_, v))
+				el = append(el, fmt.Errorf("%w: length %d < 3", ErrStringLen_Scalars_String_, vlen))
 			}
 		}
 		x.String_ = v
 	}
 	if v := x.Bytes; true {
 		if vlen := len(v); vlen > 0xa {
-			el = append(el, fmt.Errorf("%w: %v", ErrBytesLen_Scalars_Bytes, v))
+			el = append(el, fmt.Errorf("%w: length %d > 10", ErrBytesLen_Scalars_Bytes, vlen))
 		}
 	}
 
@@ -184,14 +184,14 @@ func (x *OptionalScalars) Validate() error {
 		v = norm.NFC.String(v)
 		if v != "" {
 			if vlen := utf8.RuneCountInString(v); vlen < 0x3 {
-				el = append(el, fmt.Errorf("%w: %v", ErrStringLen_OptionalScalars_String_, v))
+				el = append(el, fmt.Errorf("%w: length %d < 3", ErrStringLen_OptionalScalars_String_, vlen))
 			}
 		}
 		x.String_ = &v
 	}
 	if v := x.Bytes; v != nil {
 		if vlen := len(v); vlen > 0xa {
-			el = append(el, fmt.Errorf("%w: %v", ErrBytesLen_OptionalScalars_Bytes, v))
+			el = append(el, fmt.Errorf("%w: length %d > 10", ErrBytesLen_OptionalScalars_Bytes, vlen))
 		}
 	}
 
@@ -263,14 +263,14 @@ func (x *Strings) Validate() error {
 		v = norm.NFC.String(v)
 		if v != "" {
 			if vlen := utf8.RuneCountInString(v); vlen < 0xa {
-				el = append(el, fmt.Errorf("%w: %v", ErrStringLen_Strings_S3, v))
+				el = append(el, fmt.Errorf("%w: length %d < 10", ErrStringLen_Strings_S3, vlen))
 			}
 		}
 		x.S3 = v
 	}
 	if v := x.S4; true {
 		if v2, err := precis.UsernameCaseMapped.String(v); err != nil {
-			el = append(el, fmt.Errorf("%w: %v, %w", ErrPRECISUsernameCaseMapped_Strings_S4, v, err))
+			el = append(el, fmt.Errorf("%w: %w", ErrPRECISUsernameCaseMapped_Strings_S4, err))
 		} else {
 			v = v2
 		}
@@ -278,7 +278,7 @@ func (x *Strings) Validate() error {
 	}
 	if v := x.S5; true {
 		if v2, err := precis.UsernameCasePreserved.String(v); err != nil {
-			el = append(el, fmt.Errorf("%w: %v, %w", ErrPRECISUsernameCasePreserved_Strings_S5, v, err))
+			el = append(el, fmt.Errorf("%w: %w", ErrPRECISUsernameCasePreserved_Strings_S5, err))
 		} else {
 			v = v2
 		}
@@ -286,7 +286,7 @@ func (x *Strings) Validate() error {
 	}
 	if v := x.S6; true {
 		if v2, err := precis.OpaqueString.String(v); err != nil {
-			el = append(el, fmt.Errorf("%w: %v, %w", ErrPRECISOpaqueString_Strings_S6, v, err))
+			el = append(el, fmt.Errorf("%w: %w", ErrPRECISOpaqueString_Strings_S6, err))
 		} else {
 			v = v2
 		}
@@ -294,7 +294,7 @@ func (x *Strings) Validate() error {
 	}
 	if v := x.S7; true {
 		if v2, err := precis.Nickname.String(v); err != nil {
-			el = append(el, fmt.Errorf("%w: %v, %w", ErrPRECISNickname_Strings_S7, v, err))
+			el = append(el, fmt.Errorf("%w: %w", ErrPRECISNickname_Strings_S7, err))
 		} else {
 			v = v2
 		}
@@ -303,16 +303,16 @@ func (x *Strings) Validate() error {
 	if v := x.S8; true {
 		v = norm.NFC.String(v)
 		if !regex_Strings_S8.MatchString(v) {
-			el = append(el, fmt.Errorf("%w: %v", ErrStringRegexp_Strings_S8, v))
+			el = append(el, fmt.Errorf("%w: does not match the regular expression", ErrStringRegexp_Strings_S8))
 		}
 		x.S8 = v
 	}
 	if v := x.S9; true {
 		v = norm.NFC.String(v)
 		if a, err := mail.ParseAddress(v); err != nil {
-			el = append(el, fmt.Errorf("%w: %v, %w", ErrEmail_Strings_S9, v, err))
+			el = append(el, fmt.Errorf("%w: not an email address", ErrEmail_Strings_S9))
 		} else if a.Name != "" {
-			el = append(el, fmt.Errorf("%w: %v", ErrEmail_Strings_S9, v))
+			el = append(el, fmt.Errorf("%w: the email address has a display name", ErrEmail_Strings_S9))
 		} else {
 			v = a.Address
 		}
@@ -321,9 +321,9 @@ func (x *Strings) Validate() error {
 	if v := x.S10; true {
 		v = norm.NFC.String(v)
 		if u, err := url.Parse(v); err != nil {
-			el = append(el, fmt.Errorf("%w: %v, %w", ErrURI_Strings_S10, v, err))
+			el = append(el, fmt.Errorf("%w: not a URI", ErrURI_Strings_S10))
 		} else if !u.IsAbs() {
-			el = append(el, fmt.Errorf("%w: %v", ErrURI_Strings_S10, v))
+			el = append(el, fmt.Errorf("%w: not an absolute URI", ErrURI_Strings_S10))
 		} else {
 			v = u.String()
 		}
@@ -332,11 +332,22 @@ func (x *Strings) Validate() error {
 	if v := x.S11; true {
 		v = norm.NFC.String(v)
 		if !validate.E164Pattern.MatchString(v) {
-			el = append(el, fmt.Errorf("%w: %v", ErrE164_Strings_S11, v))
+			el = append(el, fmt.Errorf("%w: not an E.164 number", ErrE164_Strings_S11))
 		} else if len(v)-strings.Count(v, "-") > 16 {
-			el = append(el, fmt.Errorf("%w: %v", ErrE164_Strings_S11, v))
+			el = append(el, fmt.Errorf("%w: more than 15 digits", ErrE164_Strings_S11))
 		}
 		x.S11 = v
+	}
+	if v := x.S12; true {
+		v = norm.NFC.String(v)
+		if v != "" {
+			if vlen := utf8.RuneCountInString(v); vlen > 0x4 {
+				el = append(el, fmt.Errorf("%w: length %d > 4", ErrStringLen_Strings_S12, vlen))
+			} else if vlen < 0x2 {
+				el = append(el, fmt.Errorf("%w: length %d < 2", ErrStringLen_Strings_S12, vlen))
+			}
+		}
+		x.S12 = v
 	}
 
 	if err := validate.CallValidateCustom(x); err != nil {
@@ -682,6 +693,7 @@ var (
 	ErrEmail_Strings_S9                       = errors.New("invalid value for s9 of examples.Strings")
 	ErrURI_Strings_S10                        = errors.New("invalid value for s10 of examples.Strings")
 	ErrE164_Strings_S11                       = errors.New("invalid value for s11 of examples.Strings")
+	ErrStringLen_Strings_S12                  = errors.New("invalid value for s12 of examples.Strings")
 	ErrInt32Cmp_Maps_Map1                     = errors.New("invalid value for map1 of examples.Maps")
 	ErrMinItems_Maps_Map1                     = errors.New("too few items in map1 of Maps")
 	ErrMessageRequiredField_Maps_Map2         = errors.New("required field map2 of examples.Maps is missing")

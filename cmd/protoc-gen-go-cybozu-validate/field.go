@@ -67,6 +67,23 @@ func (r *Renderer) renderField(f *protogen.Field, oneof bool) error {
 	return nil
 }
 
+// renderLenCheck renders the check of the length lenExpr against the limits.
+// The error message carries the length and the limit, never the value,
+// which may be a secret such as an API key.
+func (r *Renderer) renderLenCheck(lenExpr string, minLen, maxLen *uint32, ei errorInfo) {
+	head := fmt.Sprintf("if vlen := %s; ", lenExpr)
+	if maxLen != nil {
+		r.FL(`%svlen > %#v {`, head, *maxLen)
+		r.FL(`el = append(el, %s("%%w: length %%d > %d", Err%s, vlen))`, identErrorf, *maxLen, ei.name)
+		head = "} else if "
+	}
+	if minLen != nil {
+		r.FL(`%svlen < %#v {`, head, *minLen)
+		r.FL(`el = append(el, %s("%%w: length %%d < %d", Err%s, vlen))`, identErrorf, *minLen, ei.name)
+	}
+	r.PL(`}`)
+}
+
 func fieldError(msg string, fd protoreflect.FieldDescriptor) error {
 	return fmt.Errorf(msg+" %s of %s in %s", fd.Name(), fd.Parent().Name(), fd.ParentFile().Path())
 }
@@ -752,28 +769,28 @@ func (r *Renderer) renderString(f *protogen.Field) error {
 		case validate.StringRules_PRECIS_USERNAME_CASE_MAPPED:
 			ei := r.addError(f, "PRECISUsernameCaseMapped", fmt.Sprintf("invalid value for %s of %s", fd.Name(), fd.Parent().FullName()))
 			r.FL(`if v2, err := %s.String(v); err != nil {`, identPRECISUsernameCaseMapped)
-			r.FL(`el = append(el, %s("%%w: %%v, %%w", Err%s, v, err))`, identErrorf, ei.name)
+			r.FL(`el = append(el, %s("%%w: %%w", Err%s, err))`, identErrorf, ei.name)
 			r.PL(`} else {`)
 			r.PL(`v = v2`)
 			r.PL(`}`)
 		case validate.StringRules_PRECIS_USERNAME_CASE_PRESERVED:
 			ei := r.addError(f, "PRECISUsernameCasePreserved", fmt.Sprintf("invalid value for %s of %s", fd.Name(), fd.Parent().FullName()))
 			r.FL(`if v2, err := %s.String(v); err != nil {`, identPRECISUsernameCasePreserved)
-			r.FL(`el = append(el, %s("%%w: %%v, %%w", Err%s, v, err))`, identErrorf, ei.name)
+			r.FL(`el = append(el, %s("%%w: %%w", Err%s, err))`, identErrorf, ei.name)
 			r.PL(`} else {`)
 			r.PL(`v = v2`)
 			r.PL(`}`)
 		case validate.StringRules_PRECIS_OPAQUE_STRING:
 			ei := r.addError(f, "PRECISOpaqueString", fmt.Sprintf("invalid value for %s of %s", fd.Name(), fd.Parent().FullName()))
 			r.FL(`if v2, err := %s.String(v); err != nil {`, identPRECISOpaqueString)
-			r.FL(`el = append(el, %s("%%w: %%v, %%w", Err%s, v, err))`, identErrorf, ei.name)
+			r.FL(`el = append(el, %s("%%w: %%w", Err%s, err))`, identErrorf, ei.name)
 			r.PL(`} else {`)
 			r.PL(`v = v2`)
 			r.PL(`}`)
 		case validate.StringRules_PRECIS_NICKNAME:
 			ei := r.addError(f, "PRECISNickname", fmt.Sprintf("invalid value for %s of %s", fd.Name(), fd.Parent().FullName()))
 			r.FL(`if v2, err := %s.String(v); err != nil {`, identPRECISNickname)
-			r.FL(`el = append(el, %s("%%w: %%v, %%w", Err%s, v, err))`, identErrorf, ei.name)
+			r.FL(`el = append(el, %s("%%w: %%w", Err%s, err))`, identErrorf, ei.name)
 			r.PL(`} else {`)
 			r.PL(`v = v2`)
 			r.PL(`}`)
@@ -784,17 +801,8 @@ func (r *Renderer) renderString(f *protogen.Field) error {
 			r.PL(`if v != "" {`)
 		}
 		if rule.MaxLength != nil || rule.MinLength != nil {
-			conds := make([]string, 0, 2)
-			if rule.MaxLength != nil {
-				conds = append(conds, fmt.Sprintf("vlen > %#v", *rule.MaxLength))
-			}
-			if rule.MinLength != nil {
-				conds = append(conds, fmt.Sprintf("vlen < %#v", *rule.MinLength))
-			}
 			ei := r.addError(f, "StringLen", fmt.Sprintf("invalid value for %s of %s", fd.Name(), fd.Parent().FullName()))
-			r.FL(`if vlen := %s(v); %s {`, identRuneCountInString, strings.Join(conds, " || "))
-			r.FL(`el = append(el, %s("%%w: %%v", Err%s, v))`, identErrorf, ei.name)
-			r.PL(`}`)
+			r.renderLenCheck(r.gen.QualifiedGoIdent(identRuneCountInString)+"(v)", rule.MinLength, rule.MaxLength, ei)
 		}
 		if rule.Regex != nil {
 			_, err := regexp.Compile(*rule.Regex)
@@ -804,7 +812,7 @@ func (r *Renderer) renderString(f *protogen.Field) error {
 			r.addRegexp(f, *rule.Regex)
 			ei := r.addError(f, "StringRegexp", fmt.Sprintf("invalid value for %s of %s", fd.Name(), fd.Parent().FullName()))
 			r.FL(`if !regex_%s.MatchString(v) {`, f.GoIdent.GoName)
-			r.FL(`el = append(el, %s("%%w: %%v", Err%s, v))`, identErrorf, ei.name)
+			r.FL(`el = append(el, %s("%%w: does not match the regular expression", Err%s))`, identErrorf, ei.name)
 			r.PL(`}`)
 		}
 		if rule.Predefined != nil {
@@ -812,10 +820,11 @@ func (r *Renderer) renderString(f *protogen.Field) error {
 			case *validate.StringRules_Email:
 				if val.Email {
 					ei := r.addError(f, "Email", fmt.Sprintf("invalid value for %s of %s", fd.Name(), fd.Parent().FullName()))
+					// The error of mail.ParseAddress quotes the input, so it is left out.
 					r.FL(`if a, err := %s(v); err != nil {`, identMailParseAddress)
-					r.FL(`el = append(el, %s("%%w: %%v, %%w", Err%s, v, err))`, identErrorf, ei.name)
+					r.FL(`el = append(el, %s("%%w: not an email address", Err%s))`, identErrorf, ei.name)
 					r.PL(`} else if a.Name != "" {`)
-					r.FL(`el = append(el, %s("%%w: %%v", Err%s, v))`, identErrorf, ei.name)
+					r.FL(`el = append(el, %s("%%w: the email address has a display name", Err%s))`, identErrorf, ei.name)
 					r.PL(`} else {`)
 					r.PL(`v = a.Address`)
 					r.PL(`}`)
@@ -823,10 +832,11 @@ func (r *Renderer) renderString(f *protogen.Field) error {
 			case *validate.StringRules_Uri:
 				if val.Uri {
 					ei := r.addError(f, "URI", fmt.Sprintf("invalid value for %s of %s", fd.Name(), fd.Parent().FullName()))
+					// The error of url.Parse quotes the input, so it is left out.
 					r.FL(`if u, err := %s(v); err != nil {`, identURLParse)
-					r.FL(`el = append(el, %s("%%w: %%v, %%w", Err%s, v, err))`, identErrorf, ei.name)
+					r.FL(`el = append(el, %s("%%w: not a URI", Err%s))`, identErrorf, ei.name)
 					r.PL(`} else if !u.IsAbs() {`)
-					r.FL(`el = append(el, %s("%%w: %%v", Err%s, v))`, identErrorf, ei.name)
+					r.FL(`el = append(el, %s("%%w: not an absolute URI", Err%s))`, identErrorf, ei.name)
 					r.PL(`} else {`)
 					r.PL(`v = u.String()`)
 					r.PL(`}`)
@@ -835,9 +845,9 @@ func (r *Renderer) renderString(f *protogen.Field) error {
 				if val.E164 {
 					ei := r.addError(f, "E164", fmt.Sprintf("invalid value for %s of %s", fd.Name(), fd.Parent().FullName()))
 					r.FL(`if !%s.MatchString(v) {`, identE164Pattern)
-					r.FL(`el = append(el, %s("%%w: %%v", Err%s, v))`, identErrorf, ei.name)
+					r.FL(`el = append(el, %s("%%w: not an E.164 number", Err%s))`, identErrorf, ei.name)
 					r.FL(`} else if len(v)-%s(v, "-") > 16 {`, identStringsCount)
-					r.FL(`el = append(el, %s("%%w: %%v", Err%s, v))`, identErrorf, ei.name)
+					r.FL(`el = append(el, %s("%%w: more than 15 digits", Err%s))`, identErrorf, ei.name)
 					r.PL(`}`)
 				}
 			default:
@@ -868,15 +878,7 @@ func (r *Renderer) renderBytes(f *protogen.Field) error {
 		}
 
 		rule := t.Bytes
-		var conds []string
-		if rule.MaxLength != nil {
-			conds = append(conds, fmt.Sprintf("vlen > %#v", *rule.MaxLength))
-		}
-		if rule.MinLength != nil {
-			conds = append(conds, fmt.Sprintf("vlen < %#v", *rule.MinLength))
-		}
-		if len(conds) > 0 {
-			cond := strings.Join(conds, " || ")
+		if rule.MaxLength != nil || rule.MinLength != nil {
 			switch {
 			case fd.Cardinality() == protoreflect.Repeated:
 				r.FL(`for _, v := range x.%s {`, f.GoName)
@@ -886,9 +888,7 @@ func (r *Renderer) renderBytes(f *protogen.Field) error {
 				r.FL(`if v := x.%s; true {`, f.GoName)
 			}
 			ei := r.addError(f, "BytesLen", fmt.Sprintf("invalid value for %s of %s", fd.Name(), fd.Parent().FullName()))
-			r.FL(`if vlen := len(v); %s {`, cond)
-			r.FL(`el = append(el, %s("%%w: %%v", Err%s, v))`, identErrorf, ei.name)
-			r.PL(`}`)
+			r.renderLenCheck("len(v)", rule.MinLength, rule.MaxLength, ei)
 			r.PL(`}`)
 		}
 	}
